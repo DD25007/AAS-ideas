@@ -134,8 +134,10 @@ def unit_geometry(labels, feats, ds):
     return dict(unit=unit, U=U, members=members, udom=udom, cent=cent, medoid=medoid)
 
 
-def ask(labels, feats, ml_pairs, cl_pairs, gt, ds, q, k_nn=20):
-    """-> (answers [(a, b, same)], stats).  labels (N,) int, feats (N, D) float32, gt (N,) int GT identity, ds (N,) int dataset index."""
+def ask(labels, feats, ml_pairs, cl_pairs, gt, ds, q, k_nn=20, cand_units=None):
+    """-> (answers [(a, b, same)], stats).  labels (N,) int, feats (N, D) float32, gt (N,) int GT identity, ds (N,) int dataset index.
+    cand_units: None = every unit generates its k_nn nearest same-dataset candidates (the D2.1 design); a set of unit indices restricts the generators
+    (used offline to replay D1.6, where only fragment units generated candidates)."""
     g = unit_geometry(labels, feats, ds)
     U, unit, medoid, udom, members = g["U"], g["unit"], g["medoid"], g["udom"], g["members"]
     Dc = 1 - g["cent"] @ g["cent"].T
@@ -146,6 +148,8 @@ def ask(labels, feats, ml_pairs, cl_pairs, gt, ds, q, k_nn=20):
     # candidates: for every unit its k_nn nearest same-dataset units
     cand = set()
     for u in range(U):
+        if cand_units is not None and u not in cand_units:
+            continue
         same = np.where((udom == udom[u]) & (np.arange(U) != u))[0]
         if len(same) == 0:
             continue

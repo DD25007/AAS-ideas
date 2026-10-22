@@ -130,7 +130,10 @@ def unit_geometry(labels, feats, ds):
     udom = np.array([collections.Counter(ds[m].tolist()).most_common(1)[0][0] for m in members])
     cent = np.stack([feats[m].mean(0) for m in members])
     cent /= np.linalg.norm(cent, axis=1, keepdims=True)
-    medoid = np.array([members[u][np.argmax(feats[members[u]] @ cent[u])] for u in range(U)])
+    # medoid = the member closest to the centroid among the images of the unit's MAJORITY dataset, so a question about two units is always within one dataset
+    # (a unit that mixes datasets, e.g. 4 Dog + 2 Cat images, would otherwise get a medoid from the minority dataset; seen once in the D2.1 gate-2 run)
+    dom = [members[u][ds[members[u]] == udom[u]] for u in range(U)]
+    medoid = np.array([dom[u][np.argmax(feats[dom[u]] @ cent[u])] for u in range(U)])
     return dict(unit=unit, U=U, members=members, udom=udom, cent=cent, medoid=medoid)
 
 

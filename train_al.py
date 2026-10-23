@@ -372,6 +372,10 @@ def main_worker(args):
         )
         del cluster_loader, features
         _pair_ds = dataset_of_train_index(dataset) if _merge.any_flag(args) else None  # [merge-oracle]
+        _dino, _dino_info = None, {}
+        if args.merge_queries == "dino20":  # [merge-oracle] D3: frozen DINOv2 pool features, rows checked against the training pool order
+            _dino, _dino_info = _merge.load_dino(args.merge_dino_cache, [f for f, _, _ in sorted(dataset.train)])
+            print("[dino-cache]", json.dumps(_dino_info), flush=True)
 
         # Evaluator
         evaluator = Evaluator(model)
@@ -731,7 +735,12 @@ def main_worker(args):
                         _gt_ids = np.unique(np.array(gt_labels), return_inverse=True)[1]
                         _ds_ids = np.unique(np.array(_pair_ds), return_inverse=True)[1]
                         _t_merge = time.monotonic()
-                        _answers, _mstats = _merge.ask(pseudo_labels.cpu().numpy(), _mfeat, ml_pairs, cl_pairs, _gt_ids, _ds_ids, args.merge_q_per_cycle)
+                        _answers, _mstats = _merge.ask(
+                            pseudo_labels.cpu().numpy(), _mfeat, ml_pairs, cl_pairs, _gt_ids, _ds_ids, args.merge_q_per_cycle, mode=args.merge_queries, dino=_dino
+                        )
+                        assert args.merge_queries == "oracle20" or not _mstats["order_uses_gt"], "ground truth read by the ordering of a non-oracle merge mode"
+                        assert _mstats["checks"]["self_pair"] == 0 and _mstats["checks"]["repeated"] == 0, f"invalid merge questions: {_mstats['checks']}"
+                        _mstats.update(_dino_info)
                         assert ml_pairs is sampler.ml_pairs and cl_pairs is sampler.cl_pairs
                         _merge.add_answers(sampler, _answers)
                         constrained_pseudo_labels = constrained_clustering(
@@ -1115,9 +1124,11 @@ if __name__ == "__main__":
         "--merge-queries",
         type=str,
         default="off",
-        help="off | oracle20: extra human questions about pairs of pseudo-label units at the AL cycles in --merge-cycles "
-        "(infra/merge_oracle.py)",
+        help="off | oracle20 | centroid20 | dino20: extra human questions about pairs of pseudo-label units at the AL cycles in --merge-cycles "
+        "(infra/merge_oracle.py); oracle20 orders with GT (upper bound), centroid20 / dino20 only answer with GT",
     )
+    parser.add_argument("--merge-dino-cache", type=str, default=_merge.DINO_CACHE_DEFAULT,
+                        help="dino20: .npy of frozen DINOv2-large CLS features of the pool, with a <file>.json sidecar (tools/partner_d3/dino_cache.py)")
     parser.add_argument("--merge-q-per-cycle", type=int, default=1250, help="merge questions per merge cycle")
     parser.add_argument("--merge-cycles", type=str, default="1,2,3,4",
                         help="AL cycle indices (epoch = al_offset + k * eval_step) that get merge questions")

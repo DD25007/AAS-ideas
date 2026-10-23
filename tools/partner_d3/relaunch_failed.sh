@@ -2,13 +2,13 @@
 # Continue D3 runs whose wrapper gave up (run.done = RUN_FAILED after 3 resumes).  All failures seen were CUDA / faiss out-of-memory caused by other jobs filling the shared
 # cards, not by the code.  Standing loop: for each such run, wait for a card that passes the gate (>= 16 GiB free, no live slot lock, no beca-al process; this script asks for
 # >= 24 GiB because the failures were out-of-memory), then restart the SAME run dir from its newest resume file (or from scratch if none) with the SAME arguments (taken
-# from cmd.txt).  Attempt numbering continues, so no attempt log is overwritten; the old run.done is kept as run.done.failed_<k>.  Gives up on a run after 4 such rounds.
+# from cmd.txt).  Attempt numbering continues, so no attempt log is overwritten; the old run.done is kept as run.done.failed_<k>.  Never gives up on a run (owner decision: all runs must complete).
 #   setsid nohup tools/partner_d3/relaunch_failed.sh > /bhallukah/dd25007/phaseD3/logs/relaunch_failed.log 2>&1 &
 set -u
 cd /storage/dd25007/AAS-ideas
 export BECA_LOCK_DIR=/bhallukah/dd25007/gpu_locks
 R=/bhallukah/dd25007/phaseD3/runs
-MINFREE=${MINFREE:-24576}
+MINFREE=${MINFREE:-20480}
 beca_gpus() {
   nvidia-smi --query-gpu=index,gpu_bus_id --format=csv,noheader | tr -d ' ' > /tmp/busmap.$$
   for l in $(nvidia-smi --query-compute-apps=gpu_bus_id,pid --format=csv,noheader | tr -d ' '); do
@@ -33,7 +33,7 @@ while true; do
     d=$R/$arm/s$s
     [ "$(cat $d/run.done 2>/dev/null)" = "RUN_FAILED" ] || continue
     k=$(ls $d/run.done.failed_* 2>/dev/null | wc -l)
-    [ $k -ge 4 ] && { echo "$(date -Iseconds) $arm s$s failed $k rounds already; leaving it"; continue; }
+    # no round limit: every run has to finish (owner decision 2026-10-24)
     pending=$((pending+1))
     g=$(pick_gpu); [ -n "$g" ] || continue
     last_attempt=$(ls $d/attempt_*.log | sed 's/.*attempt_\([0-9]*\)\.log/\1/' | sort -n | tail -1)

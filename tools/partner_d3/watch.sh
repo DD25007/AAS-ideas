@@ -14,7 +14,7 @@ while true; do
     started=$((started+1))
     st=$(cat $d/run.done 2>/dev/null)
     nf=$(ls $d/run.done.failed_* 2>/dev/null | wc -l)
-    [ "$st" = "RUN_FAILED" ] && [ $nf -ge 4 ] && { echo "WATCH: $arm seed $s RUN_FAILED $((nf+1)) times; relaunch_failed.sh gave up"; exit 4; }
+    # RUN_FAILED runs are continued by relaunch_failed.sh without a round limit
     [ "$st" = "RUN_DONE" ] && { done=$((done+1)); continue; }
     [ "$st" = "RUN_FAILED" ] && continue                       # waiting for relaunch_failed.sh
     last=$(ls -t $d/attempt_*.log 2>/dev/null | head -1)

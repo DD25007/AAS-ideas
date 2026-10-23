@@ -31,6 +31,19 @@ def blocks(path):
     return out
 
 
+def records_from_logs(run_dir):
+    """cycles = last '[record]' line per epoch over all attempt logs, the after_merge one where there is one; the merge stats are folded in as c['merge']"""
+    by = {}
+    files = sorted(glob.glob(f"{run_dir}/attempt_*.log"), key=lambda f: int(re.findall(r"attempt_(\d+)", f)[0]))
+    for f in files:
+        for l in open(f, errors="replace"):
+            if "[record] " in l:
+                r = json.loads(l.split("[record] ", 1)[1])
+                if r["epoch"] not in by or r.get("stage") == "after_merge" or by[r["epoch"]].get("stage") != "after_merge":
+                    by[r["epoch"]] = r
+    return {"cycles": [by[e] for e in sorted(by)]}
+
+
 def final_table(run_dir):
     best = None
     for f in sorted(glob.glob(f"{run_dir}/attempt_*.log")):
@@ -87,8 +100,9 @@ def main():
             if t is None:
                 sys.exit(f"seed {s}: no final per-dataset table in {d}/attempt_*.log")
             mo[s] = t
-            r = json.load(open(f"{d}/logs/run_record.json")); rec[s] = r
+            r = records_from_logs(d); rec[s] = r                    # run_record.json is rebuilt on a resume (seed 1 resumed at epoch 40): use the [record] log lines
             tot_m[s] = r["cycles"][-1]["consumed_total"]
+            assert r["cycles"][-1]["ml_total"] + r["cycles"][-1]["cl_total"] == tot_m[s], f"seed {s}: ml+cl != consumed_total"
     ds = sorted(c0[0]["mAP"])
     macro = lambda t: float(np.mean([t["mAP"][k] for k in ds]))
     Mm, Cm = [macro(mo[s]) for s in seeds], [macro(c0[s]) for s in seeds]

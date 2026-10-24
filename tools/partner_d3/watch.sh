@@ -18,6 +18,7 @@ while true; do
     [ "$st" = "RUN_DONE" ] && { done=$((done+1)); continue; }
     [ "$st" = "RUN_FAILED" ] && continue                       # waiting for relaunch_failed.sh
     last=$(ls -t $d/attempt_*.log 2>/dev/null | head -1)
+    pgrep -f "scripts/run_resumable.sh [0-9] $d " > /dev/null || continue                # dead runs are handled by relaunch_failed.sh
     [ -n "$last" ] && [ $(( $(date +%s) - $(stat -c %Y $last) )) -gt 10800 ] && { echo "WATCH: $arm seed $s attempt log stalled >3h ($last)"; exit 5; }
   done; done
   secs=$($PY tools/partner_d3/gpu_hours.py)       # sum over all attempt logs of (last write - first line): the time a card was held, idle waiting excluded

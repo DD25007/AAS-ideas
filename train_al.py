@@ -53,6 +53,7 @@ from utils import get_evaluation_results
 # --resume. Every entry point is a no-op when its flag is off (see infra/).
 from infra import determinism as _det
 from infra import fast_rerank as _fast
+from infra import oom_guard as _oom  # env-gated (OOM_GUARD_BALLAST_GB / OOM_GUARD), no-op by default
 from infra import oracle_merge as _oracle  # E1: --oracle-merge (default off; apply() returns its inputs untouched)
 from infra import merge_oracle as _merge  # D2.1: --merge-queries / --consam-cycle0-cut / --human-pair-cap (default off)
 from infra import resume as _resume
@@ -231,6 +232,7 @@ def main():
 def main_worker(args):
     global start_epoch, best_mAP
     start_time = time.monotonic()
+    _oom.startup()  # no-op unless OOM_GUARD_BALLAST_GB is set
 
     # Must stay above `cudnn.deterministic`: benchmark mode re-enables nondeterministic
     # algorithm selection and silently defeats it. Costs -0.3% on this workload.
@@ -401,7 +403,7 @@ def main_worker(args):
         ml_pairs, cl_pairs = [], []
 
         # The original function unless --fast-rerank (default OFF)
-        rerank_fn = _fast.pick(args, compute_jaccard_distance)
+        rerank_fn = _oom.wrap(_fast.pick(args, compute_jaccard_distance))
 
         # Resume. Without --resume this returns (0, 0, None, [], []), so the loop below
         # starts at epoch 0 and nothing else changes.

@@ -23,7 +23,7 @@ while true; do
     [ -n "$last" ] && [ $(( $(date +%s) - $(stat -c %Y $last) )) -gt 10800 ] && { echo "WATCH: $arm seed $s attempt log stalled >3h ($last)"; exit 5; }
   done; done
   secs=$($PY tools/partner_d3/gpu_hours.py)       # sum over all attempt logs of (last write - first line): the time a card was held, idle waiting excluded
-  [ $((secs / 3600)) -ge 160 ] && { echo "WATCH: phase GPU-h $((secs / 3600)) >= 160 (stop rule); report it"; exit 6; }
+  [ $((secs / 3600)) -ge ${GPUH_CAP:-300} ] && { echo "WATCH: phase GPU-h $((secs / 3600)) >= ${GPUH_CAP:-300} (stop rule, cap raised from 160 to 300 by the owner on 2026-10-24); report it"; exit 6; }
   [ $done -eq 8 ] && { echo "WATCH: all eight runs RUN_DONE (GPU-h $((secs / 3600)))"; exit 0; }
   sleep 1200
 done

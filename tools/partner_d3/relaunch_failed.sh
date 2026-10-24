@@ -33,6 +33,8 @@ while true; do
     d=$R/$arm/s$s
     [ -f $d/wrapper.log ] || continue
     [ "$(cat $d/run.done 2>/dev/null)" = "RUN_DONE" ] && continue
+    # a wrapper that logged success is done even if its run.done is empty (scripts/run_resumable.sh was edited while wrappers were running; bash reads scripts incrementally)
+    grep -q "run finished successfully" $d/wrapper.log && { echo RUN_DONE > $d/run.done; continue; }
     notdone=$((notdone+1))
     # failed = no live wrapper for this run dir and no RUN_DONE (run.done may be RUN_FAILED or, as seen after the wrapper gave up, an empty file)
     pgrep -f "scripts/run_resumable.sh [0-9] $d " > /dev/null && continue

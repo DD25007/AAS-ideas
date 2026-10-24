@@ -13,6 +13,7 @@ while true; do
     [ -f $d/wrapper.log ] || continue
     started=$((started+1))
     st=$(cat $d/run.done 2>/dev/null)
+    [ -z "$st" ] && grep -q "run finished successfully" $d/wrapper.log && st=RUN_DONE        # empty run.done after an edit of run_resumable.sh under running wrappers
     nf=$(ls $d/run.done.failed_* 2>/dev/null | wc -l)
     # RUN_FAILED runs are continued by relaunch_failed.sh without a round limit
     [ "$st" = "RUN_DONE" ] && { done=$((done+1)); continue; }

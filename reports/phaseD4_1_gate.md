@@ -61,7 +61,7 @@ Macro mAP over 13 datasets, seeds 0–3, exact two-sided permutation test (70 sp
 
 ## Launch status
 
-See the end of this file (appended after the launch).
+`tools/partner_d4/launch_cut.sh` started at 2026-10-25 18:34 (log `/bhallukah/dd25007/phaseD4/logs/launch_cut.log`); C_cut seed 0 went to GPU 2 at 18:39, seeds 1–3 follow as cards pass the gate (16 GiB free, no live slot, no beca-al process), each with the OOM guard on. `tools/partner_d4/relaunch_failed.sh` is running and restarts any dead run from its newest resume file without a round limit; `tools/partner_d4/watch.sh` regenerates `reports/phaseD4_monitor.md` every 20 minutes and stops on a kill flag, a stall or 120 GPU-h. Nothing has finished yet: no C_cut result exists.
 
 ## Not measured, and why
 

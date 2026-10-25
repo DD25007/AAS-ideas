@@ -46,7 +46,7 @@ def records_from_logs(run_dir):
 
 def final_table(run_dir):
     best = None
-    for f in sorted(glob.glob(f"{run_dir}/attempt_*.log")):
+    for f in sorted(glob.glob(f"{run_dir}/attempt_*.log"), key=lambda f: int(re.findall(r"attempt_(\d+)", f)[0])):      # numeric order: attempt_12 comes after attempt_9
         b = blocks(f)
         if b:
             best = b[-1]

@@ -29,7 +29,7 @@ import json
 import numpy as np
 
 
-MODES = ("off", "oracle20", "centroid20", "dino20")
+MODES = ("off", "oracle20", "centroid20", "dino20", "fuse_u", "fuse_sel")      # fuse_u / fuse_sel: infra/merge_fuse.py (Phase E1)
 DINO_CACHE_DEFAULT = "/bhallukah/dd25007/phaseD3/dino_pool.npy"
 
 
@@ -61,6 +61,10 @@ def check_args(args, parser):
         parser.error("--merge-queries is exclusive with --full-supervision and --oracle-merge")
     if args.merge_queries not in MODES:
         parser.error("--merge-queries must be one of " + "|".join(MODES))
+    if getattr(args, "merge_routing", "off") not in ("off", "yield"):
+        parser.error("--merge-routing must be off|yield")
+    if getattr(args, "merge_routing", "off") == "yield" and (args.merge_queries not in ("fuse_u", "fuse_sel") or args.human_pair_cap is None):
+        parser.error("--merge-routing yield needs --merge-queries fuse_u|fuse_sel and --human-pair-cap")
     if args.merge_queries != "off":
         eps = merge_epochs(args)
         if not eps or any(e < 0 or e >= args.epochs for e in eps):
@@ -72,6 +76,8 @@ def check_args(args, parser):
 # ------------------------------------------------------------------ budget
 def reserve_after(args, epoch):
     """merge questions still to be asked at this epoch (after ConSam's select) and at later cycles"""
+    if getattr(args, "merge_routing", "off") == "yield":      # E1 routing: the later cycles' merge budget is derived from what is left, ConSam keeps its own room (infra/merge_fuse.R_RES)
+        return 0
     return int(args.merge_q_per_cycle) * sum(1 for e in merge_epochs(args) if e >= epoch)
 
 

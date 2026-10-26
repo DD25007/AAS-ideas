@@ -55,6 +55,7 @@ from infra import determinism as _det
 from infra import fast_rerank as _fast
 from infra import oom_guard as _oom  # env-gated (OOM_GUARD_BALLAST_GB / OOM_GUARD), no-op by default
 from infra import oracle_merge as _oracle  # E1: --oracle-merge (default off; apply() returns its inputs untouched)
+from infra import merge_fuse as _mfuse  # E1: --merge-queries fuse_u|fuse_sel, --merge-routing (default off)
 from infra import merge_oracle as _merge  # D2.1: --merge-queries / --consam-cycle0-cut / --human-pair-cap (default off)
 from infra import resume as _resume
 from infra import state_saver as _save
@@ -375,9 +376,13 @@ def main_worker(args):
         del cluster_loader, features
         _pair_ds = dataset_of_train_index(dataset) if _merge.any_flag(args) else None  # [merge-oracle]
         _dino, _dino_info = None, {}
-        if args.merge_queries == "dino20":  # [merge-oracle] D3: frozen DINOv2 pool features, rows checked against the training pool order
+        if args.merge_queries in ("dino20", "fuse_u", "fuse_sel"):  # [merge-oracle] D3: frozen DINOv2 pool features, rows checked against the training pool order
             _dino, _dino_info = _merge.load_dino(args.merge_dino_cache, [f for f, _, _ in sorted(dataset.train)])
             print("[dino-cache]", json.dumps(_dino_info), flush=True)
+        _species = None
+        if args.merge_queries in _mfuse.MODES:  # [merge-fuse] E1: per-image species of the pool (label-free dataset metadata)
+            _species, _sp_info = _mfuse.load_species(args.merge_species_cache, [f for f, _, _ in sorted(dataset.train)])
+            _dino_info = dict(_dino_info, **_sp_info)
 
         # Evaluator
         evaluator = Evaluator(model)
@@ -443,6 +448,7 @@ def main_worker(args):
                               f"per-cycle budget = {sampler.n}", flush=True)
                     # [merge-oracle] no-op unless --human-pair-cap
                     _cap_log = _merge.limit_budget(args, sampler, epoch, len(sampler.ml_pairs) + len(sampler.cl_pairs))
+                    _mlcl_before = (len(sampler.ml_pairs), len(sampler.cl_pairs))  # [merge-fuse] ConSam's own answers of this cycle (routing: s_k)
                     if args.sampler == "None":
                         ml_pairs, cl_pairs = [], []
                     else:
@@ -737,9 +743,14 @@ def main_worker(args):
                         _gt_ids = np.unique(np.array(gt_labels), return_inverse=True)[1]
                         _ds_ids = np.unique(np.array(_pair_ds), return_inverse=True)[1]
                         _t_merge = time.monotonic()
-                        _answers, _mstats = _merge.ask(
-                            pseudo_labels.cpu().numpy(), _mfeat, ml_pairs, cl_pairs, _gt_ids, _ds_ids, args.merge_q_per_cycle, mode=args.merge_queries, dino=_dino
-                        )
+                        if args.merge_queries in _mfuse.MODES:  # [merge-fuse] E1
+                            _answers, _mstats = _mfuse.cycle_step(
+                                args, epoch, pseudo_labels.cpu().numpy(), _mfeat, ml_pairs, cl_pairs, _gt_ids, _ds_ids, sorted(set(_pair_ds)), _species, rerank_dist, _dino, _mlcl_before,
+                            )
+                        else:
+                            _answers, _mstats = _merge.ask(
+                                pseudo_labels.cpu().numpy(), _mfeat, ml_pairs, cl_pairs, _gt_ids, _ds_ids, args.merge_q_per_cycle, mode=args.merge_queries, dino=_dino
+                            )
                         assert args.merge_queries == "oracle20" or not _mstats["order_uses_gt"], "ground truth read by the ordering of a non-oracle merge mode"
                         assert _mstats["checks"]["self_pair"] == 0 and _mstats["checks"]["repeated"] == 0, f"invalid merge questions: {_mstats['checks']}"
                         _mstats.update(_dino_info)
@@ -1126,9 +1137,12 @@ if __name__ == "__main__":
         "--merge-queries",
         type=str,
         default="off",
-        help="off | oracle20 | centroid20 | dino20: extra human questions about pairs of pseudo-label units at the AL cycles in --merge-cycles "
-        "(infra/merge_oracle.py); oracle20 orders with GT (upper bound), centroid20 / dino20 only answer with GT",
+        help="off | oracle20 | centroid20 | dino20 | fuse_u | fuse_sel: extra human questions about pairs of pseudo-label units at the AL cycles in --merge-cycles "
+        "(infra/merge_oracle.py, infra/merge_fuse.py); oracle20 orders with GT (upper bound), the others only answer with GT",
     )
+    parser.add_argument("--merge-routing", type=str, default="off", help="off | yield: number of merge questions per cycle by yield (infra/merge_fuse.py; needs fuse_u|fuse_sel and --human-pair-cap)")
+    parser.add_argument("--merge-species-cache", type=str, default=_mfuse.SPECIES_DEFAULT, help="fuse modes: .npy of the species of every pool image, with a <file>.json sidecar")
+    parser.add_argument("--merge-state-dir", type=str, default=None, help="fuse modes: where each merge cycle saves its pre-merge labels, memory bank (float16) and fitted models")
     parser.add_argument("--merge-dino-cache", type=str, default=_merge.DINO_CACHE_DEFAULT,
                         help="dino20: .npy of frozen DINOv2-large CLS features of the pool, with a <file>.json sidecar (tools/partner_d3/dino_cache.py)")
     parser.add_argument("--merge-q-per-cycle", type=int, default=1250, help="merge questions per merge cycle")

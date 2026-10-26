@@ -34,7 +34,7 @@ Macro mAP over 13 datasets, seeds 0–3, exact two-sided permutation test (70 sp
 | M_B | 58.09 ± 0.59 | 61.37 ± 0.49 | 57.60, 58.39, 58.78, 57.60 |
 | M_DINO | 58.69 ± 0.45 | 61.68 ± 0.41 | 58.50, 58.19, 58.88, 59.21 |
 
-- p = 0.0286 (= 2/70) is the smallest p possible with 4 + 4 seeds; it occurs here because every M_B and every M_DINO seed is above every C_cut seed (lowest M_B 57.60, lowest M_DINO 58.19, highest C_cut 55.91). The C_cut vs C0 p = 0.0857 means the two sets overlap (C_cut seed 0 55.90 vs C0 seed 1 55.90 and C0 seed 2 56.16).
+- p = 0.0286 (= 2/70) is the smallest p possible with 4 + 4 seeds; it occurs here because every M_B and every M_DINO seed is above every C_cut seed (lowest M_B 57.60, lowest M_DINO 58.19, highest C_cut 55.91). The C_cut vs C0 p = 0.0857 means the two sets overlap (C_cut seed 2, 55.91, is above C0 seed 1, 55.90).
 - **Reading.** Dropping the last 5,000 cycle-0 pairs without replacing them with merge questions costs 0.44 pp (not significant; the rule's reading is "no cut gain"). Adding the merge questions on top of the same cut gives +2.34 (centroid order) and +2.94 pp (DINOv2 order), established under the rule. So the D3 gains over C0 are not an artefact of the cut or of using fewer ConSam pairs; against the cut-only control they are 0.44 pp larger than against C0.
 - Hedges g values of 4.6 and 7.5 come from small sds; treat them as "no overlap", not as precise effect sizes.
 
@@ -58,9 +58,9 @@ C_cut stays within the C0 total on every seed (4,047–5,767 below C0). **The ar
 | 2 (20) | 7,765 | 7,694 | 6,816 | 6,614 |
 | 3 (30) | 4,296 | 4,302 | 3,384 | 3,106 |
 | 4 (40) | 2,532 | 2,723 | 1,916 | 1,944 |
-| sum | 67,015 | 62,458 | 59,855 | 59,111 |
+| sum | 67,315 | 62,458 | 59,855 | 59,403 |
 
-Per seed, C_cut and M_B have identical counts in cycles 0 and 1 (37,282 and 9,880 / 10,214 / 10,907 / 10,828), as they must since the merge arms only differ from the first merge step at epoch 10 on; cycle 1 of C0 is the same size as C_cut's. From cycle 2 on, ConSam in M_B and M_DINO selects 11–23 % fewer pairs than in C_cut: merged units give ConSam fewer disagreeing regions to query, so part of the M arms' 5,000 merge questions is paid back by 2.6–3.3 k fewer ConSam pairs. The C_cut counts are close to C0's (the cut was not made up in later cycles: C_cut simply has about 5 k fewer pairs than C0).
+Per seed, C_cut and M_B have identical counts in cycles 0 and 1 (37,282 and 9,880 / 10,214 / 10,907 / 10,828), as they must since the merge arms only differ from the first merge step at epoch 10 on; cycle 1 of C0 is the same size as C_cut's. From cycle 2 on, ConSam in M_B and M_DINO selects 11–30 % fewer pairs per cycle than in C_cut (M_B −11 / −21 / −30 %, M_DINO −14 / −28 / −29 % in cycles 2 / 3 / 4); I did not test why (fewer, larger units are one candidate explanation). Over cycles 2–4 that is 2.6 k (M_B) and 3.1 k (M_DINO) fewer ConSam pairs, which pays back part of the 5,000 merge questions. The C_cut counts are close to C0's (the cut was not made up in later cycles: C_cut simply has about 5 k fewer pairs than C0).
 
 ### Per-dataset mAP (%), mean ± sd over 4 seeds (and mean differences in pp)
 
@@ -80,7 +80,7 @@ Per seed, C_cut and M_B have identical counts in cycles 0 and 1 (37,282 and 9,88
 | SouthernProvinceTurtles (turtle) | 55.34 ± 1.54 | 54.41 ± 1.28 | 56.85 ± 2.55 | 56.36 ± 3.94 | −0.92 | +2.44 | +1.95 |
 | ZakynthosTurtles (turtle) | 29.91 ± 1.48 | 28.25 ± 2.56 | 29.43 ± 3.28 | 32.39 ± 1.82 | −1.65 | +1.18 | +4.14 |
 
-The cut costs a little on nine of thirteen datasets (largest on CowDataset and ZakynthosTurtles, −1.65 each, both within about one sd) and the merge questions add on twelve of thirteen for M_DINO and eleven for M_B (only ReunionTurtles for M_B and MPDD for M_DINO go down slightly). Per-dataset values are descriptive: 4 + 4 seeds, no per-dataset test, no multiplicity correction. The turtle datasets individually: Amvrakikos and Reunion are flat in all arms; SouthernProvince gains 2.4 / 2.0 pp and Zakynthos 1.2 / 4.1 pp from the merge questions (M_B / M_DINO), with sds of 1.3–3.9 pp.
+The cut lowers the mean on eleven of thirteen datasets (largest on CowDataset and ZakynthosTurtles, −1.65 each, both within about one sd; several are near 0) and the merge questions raise it on twelve of thirteen for both arms (M_B: all but ReunionTurtles, M_DINO: all but MPDD, both small decreases). Per-dataset values are descriptive: 4 + 4 seeds, no per-dataset test, no multiplicity correction. The turtle datasets individually: Amvrakikos and Reunion are flat in all arms; SouthernProvince gains 2.4 / 2.0 pp and Zakynthos 1.2 / 4.1 pp from the merge questions (M_B / M_DINO), with sds of 1.3–3.9 pp.
 
 ## Checks (Prompt 2, steps 1 and 2)
 
@@ -93,7 +93,7 @@ The cut costs a little on nine of thirteen datasets (largest on CowDataset and Z
 ## What this does and does not show
 
 - **Shows:** under the pre-registered rules, the merge questions have an effect beyond the cut and beyond the fewer ConSam pairs: +2.34 (M_B) and +2.94 pp (M_DINO) over a control that has the same cycle 0 and the same later-cycle ConSam rule but no merge questions. The cut itself gives no gain (−0.44 pp). D4.1 showed that a resumed segment of the merge arms (epoch 10 → 20) is bit-equal to an uninterrupted one, so the many restarts in D3 are not a likely source of the difference; C_cut itself ran uninterrupted.
-- **Does not show:** that the pairs are the cause rather than the extra budget: the M arms spend 1–5 % more pairs than C_cut (above), and the merge questions change what ConSam asks later (11–23 % fewer ConSam pairs from cycle 2). A control with the same number of extra random or ConSam pairs instead of merge questions was not run. It does not separate the ranker (M_DINO vs M_B was excluded from this phase). The oracle bound M_orc (D2) was not re-run against C_cut: M_orc − C_cut would be +3.94 pp from the D2 numbers, descriptively.
+- **Does not show:** that the pairs are the cause rather than the extra budget: the M arms spend 1–5 % more pairs than C_cut (above), and the merge questions change what ConSam asks later (11–30 % fewer ConSam pairs per cycle from cycle 2). A control with the same number of extra random or ConSam pairs instead of merge questions was not run. It does not separate the ranker (M_DINO vs M_B was excluded from this phase). The oracle bound M_orc (D2) was not re-run against C_cut: M_orc − C_cut would be +3.94 pp from the D2 numbers, descriptively.
 - With 4 seeds per arm the smallest p is 0.0286 and the tests cannot say more than "no overlap"; the C_cut vs C0 reading ("no cut gain") rests on a point estimate of −0.44 with p = 0.086, not on a demonstrated equality.
 
 ## Not measured, and why

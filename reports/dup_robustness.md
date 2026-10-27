@@ -53,11 +53,11 @@ M_FU − C0 (the exact two-sided permutation test on the difference of means ove
 | Cat mAP | as-is | +3.80 | +3.32, +4.09, +3.82, +3.99 | 0.0286 | 7.51 | True |
 | Cat mAP | removed | +3.82 | +3.28, +4.14, +3.82, +4.04 | 0.0286 | 7.31 | True |
 
-The as-is macro and micro rows reproduce comparison (M_FU vs C0, macro +3.14 pp, p = 0.0286; micro +4.08) of the E1 evaluation; the Hedges g differs from E1's table only because the C0 numbers here come from a fresh full-precision evaluation instead of the 4-decimal log values.
+The as-is macro and micro differences equal those of the E1 report (M_FU vs C0: macro +3.14 pp, p = 0.0286). The Hedges g values here come from full-precision macro and micro values of a fresh evaluation, so they can differ slightly from any g computed from the 4-decimal log values; I did not compare them.
 
 ## Reading (descriptive)
 
-- The removal raises Cat mAP by about 0.65 pp for every model of both arms (range +0.60 to +0.70). Removing identical-file query images with conflicting identities removes queries that the model necessarily answers wrongly or ambiguously (the same file in the gallery or pool under another identity), so mAP rises; the amount does not depend on the arm.
+- The removal raises Cat mAP by about 0.65 pp for every model of both arms (range +0.60 to +0.70). A plausible reading (not tested here) is that these queries have an identical file under another identity in the pool or gallery, which makes them hard or impossible to rank correctly; whatever the mechanism, the gain is the same for the two arms.
 - All 12 non-Cat datasets are bit-identical between the two versions on all 8 models (max |removed − as-is| = 0.0), so the macro change is exactly one thirteenth of the Cat change.
 - With p = 0.0286 in every row, the test cannot distinguish the versions; the descriptive per-seed differences (+3.07 to +3.21 pp macro, all positive) are the informative numbers. The difference of differences (removed − as-is, M_FU − C0) is +0.00 pp macro, +0.01 micro and +0.02 Cat.
 

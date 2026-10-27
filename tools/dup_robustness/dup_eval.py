@@ -86,11 +86,11 @@ def main():
             folder = f"{a.out}/_eval/{run}/{tag}"; os.makedirs(folder, exist_ok=True)
             t = time.time(); r = get_evaluation_results(ext, dsobj, folder, 49 if tag == "as_is" else 99)
             ep = 50 if tag == "as_is" else 100
-            micro = json.load(open(f"{folder}/micro_metrics_{ep}.json")); per = json.load(open(f"{folder}/evaluation_metrics_{ep}.json"))["mAP"]      # the function returns only the means; the per-dataset values are in the file it writes
-            assert len(per) == len(names) and abs(float(np.mean(per)) - float(r["mAP"])) < 1e-12
+            micro = json.load(open(f"{folder}/micro_metrics_{ep}.json")); per = json.load(open(f"{folder}/evaluation_metrics_{ep}.json"))["mAP"]      # the function returns the micro results only; the per-dataset values are in the file it writes
+            assert len(per) == len(names) and float(r["mAP"]) == micro["mAP"]            # get_evaluation_results returns the micro results
             res[tag] = dict(micro=micro["mAP"], per_dataset=dict(zip(names, [float(x) for x in per])), micro_all=micro, seconds=time.time() - t,
                             n_query=len(dsobj.default_query.metadata), n_closed_query=len(dsobj.default_closed_query.metadata))
-            log(run, tag, f"micro {micro['mAP']:.6f} macro {float(r['mAP']):.6f} Cat {res[tag]['per_dataset'][CAT]:.6f} ({res[tag]['seconds']:.0f}s)")
+            log(run, tag, f"micro {micro['mAP']:.6f} macro {float(np.mean(per)):.6f} Cat {res[tag]['per_dataset'][CAT]:.6f} ({res[tag]['seconds']:.0f}s)")
             if tag == "as_is":                                                    # ---- the gate: reproduce the logged final numbers
                 if run.startswith("M_FU"):
                     lm = json.load(open(f"{R['evdir']}/micro_metrics_52.json"))["mAP"]; le = json.load(open(f"{R['evdir']}/evaluation_metrics_52.json"))["mAP"]

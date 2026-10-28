@@ -453,6 +453,10 @@ class ConsistencySampling(BaseSampling):
                     neg += 1
             print("cross_pairs pos, neg, pos/(pos+neg):", pos, neg, pos/(pos+neg))
 
+            if consam_fixes:
+                print("[consam-fixes] asked %d, self-pairs asked %d" % (
+                    len(selected_pairs), sum(1 for _p in selected_pairs if len(_p) == 1)), flush=True)
+
             if len(selected_pairs) < self.n:
                 n = self.n - len(selected_pairs)
                 print(f"Budget not completely utilized! {n}")

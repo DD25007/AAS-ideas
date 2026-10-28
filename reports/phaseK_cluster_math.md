@@ -76,3 +76,24 @@ sha256sum -c reports/phaseK_prereg.sha256
 for s in 0 1 2 3; do for ep in 20 30 40; do /storage/dd25007/conda_envs/hitl/bin/python tools/partner_k/g1_replay.py $s $ep; done; done
 ```
 (G2 probe: the 12-state `labels_pre_merge.npy` against `labels_post` of `/bhallukah/dd25007/phaseE2/cache/M_FU_s<seed>_ep<epoch>.npz`; inline snippet, output in `g2_probe.json`.)
+
+---
+
+# Phase K-R (re-dump, then Phase K): projection, written before the first launch
+
+Addendum 1 (`reports/phaseK_prereg_addendum1.md`, sha256 `1edbbbda…edf4`) was written and committed before any K result was computed. Code: `infra/merge_dump.py`, hooks in `train_al.py` and `infra/merge_fuse.py` (`--dump-merge-state DIR`, default off; commit `10f58f4`); the CPU plumbing test `tools/partner_k/test_dump_offline.py` shows `cycle_step` with and without the dump gives identical answers and question log and that the file has every key.
+
+**Which resume file.** The merge cycle of epoch E runs at the *start* of epoch E, from the bank at the end of epoch E−1's training. `resume_epoch<E>.pth` is written at the *end* of epoch E (after that epoch's training, which updates the bank: the "later bank" Phase K found), so it is useless for the cycle at E. The file immediately before is `resume_epoch<E−10>.pth` (resume files exist only for epochs 10, 20, 30, 40; they exist for all four M_FU seeds, with the matching `hist_epoch<E−10>.npz`). Every state is therefore a **segment replay** of 10 epochs (9 training epochs, the evaluation at epoch E−1, the cycle at epoch E, then epoch E's training with `--exit-after-epoch E --resume-save-epochs E`, so that the new `resume_epoch<E>.pth` can be compared tensor by tensor with the original, gate D0). No seed needs a full replay. Code is the E1 code (`3f6f491`; `git diff 3f6f491 -- train_al.py infra spcl scripts` was empty before this phase's change).
+
+**Projection (GPU-h = card-held hours, one card per job).** From the original M_FU logs, the time between `resume_epoch<E−10>` and `resume_epoch<E>`, at the load of the original runs:
+
+| seed | E=20 | E=30 | E=40 |
+|---|---|---|---|
+| 0 | 2.95 | 3.47 | 3.29 |
+| 1 | 4.54 | 4.18 | 3.68 |
+| 2 | 3.46 | 3.02 | 3.17 |
+| 3 | 3.69 | 4.03 | 3.83 |
+
+Total **43.3 GPU-h** for the 12 segments (mean 3.6, range 2.95–4.54 per segment); 5 GPU-h of that is the extra epoch E that D0 needs, 5 GPU-h is evaluation at epoch E−1. Wall time depends on how many cards pass the gate (one job per card, 16 GiB free, no live slot, no beca-al process): at 3 cards about 15 h after D0, at 8 cards about 4 h. Disk: each dump is about 2 GB (`rerank_f32` 1.7 GB, bank 0.17 GB), 12 dumps about 25 GB. The owner approved GPU use; the 43 GPU-h exceed the 20 GPU-h line of CLAUDE.md rule 3 and are covered by that approval. No run is stopped for exceeding the projection; an overrun is reported.
+
+**Order.** One segment first (seed 0, cycle at epoch 20): gate D0 on it. Only if D0 passes are the other 11 segments launched. CPU work (G3 solver gate, K harness) runs meanwhile.

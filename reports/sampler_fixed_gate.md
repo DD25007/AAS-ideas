@@ -51,7 +51,7 @@ AAS-fixed = C0 arguments + `--consam-fixes`, 50 epochs, `--train-seed 0..3`: `-d
 | 2 | GPU 3 | 18:14 |
 | 3 | GPU 4 | 18:16 |
 
-Cost: 4 runs × ~17 h × 1 card ≈ 70 GPU-h at the E1 per-run rate (E1: 134.9 GPU-h for 8 runs); the gates took about 14 GPU-h of card time. Stage 2 (M_FU-fixed, 4 runs) is not launched; it starts on the user's "go stage 2" with `tools/sampler_fixed/launch_stage.sh 2`, which reads each AAS-fixed seed's final total pairs (ml_total + cl_total of its last `[record]`) as `--human-pair-cap`.
+Cost: 4 runs × ~17 h × 1 card ≈ 70 GPU-h at the E1 per-run rate (E1: 134.9 GPU-h for 8 runs); the four gate runs held cards for about 8 GPU-h (G_C0_off 3.8 h, G_MFU_off 2.7 h, two smoke runs about 0.5 h each). The ~17 h per run is an estimate from E1, not a measurement for these runs. Stage 2 (M_FU-fixed, 4 runs) is not launched; it starts on the user's "go stage 2" with `tools/sampler_fixed/launch_stage.sh 2`, which reads each AAS-fixed seed's final total pairs (ml_total + cl_total of its last `[record]`) as `--human-pair-cap`.
 
 ## Caveats
 

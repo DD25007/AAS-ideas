@@ -7,6 +7,7 @@ import numpy as np
 import sys
 import collections
 import json
+import hashlib
 import time
 from datetime import timedelta
 
@@ -59,6 +60,7 @@ from infra import merge_fuse as _mfuse  # E1: --merge-queries fuse_u|fuse_sel, -
 from infra import merge_oracle as _merge  # D2.1: --merge-queries / --consam-cycle0-cut / --human-pair-cap (default off)
 from infra import resume as _resume
 from infra import state_saver as _save
+from infra import merge_dump as _dump  # [dump-merge-state] Phase K-R, default off
 
 from wildlife_tools.features import DeepFeatures
 
@@ -248,6 +250,7 @@ def main_worker(args):
     print("==========\nArgs:{}\n==========".format(args))
     _det.enable(args)  # no-op unless --deterministic / --stage-log
     _save.enable(args)  # no-op unless --save-state
+    _dump.enable(args)  # no-op unless --dump-merge-state
     _det.stage("start")
     # [canon-pairs] process-wide switch, so the samplers' internal calls see it too
     _cc_module.CANONICAL_PAIRS = bool(args.canonical_pairs)
@@ -418,6 +421,7 @@ def main_worker(args):
 
         for epoch in range(start_epoch, args.epochs):
             _save.set_epoch(epoch)
+            _dump.begin_epoch(epoch)  # no-op unless --dump-merge-state
             if args.dataset == "wildlife":
                 model.train()
 
@@ -500,6 +504,8 @@ def main_worker(args):
                 pseudo_labels = cluster.fit_predict(rerank_dist)
                 _ckpt(f"epoch{epoch}_labels", pseudo_labels)
                 _save.dbscan_raw(epoch, pseudo_labels)
+                if _dump.on():
+                    _dump.put("dbscan_raw", np.asarray(pseudo_labels).astype(np.int32))
                 pseudo_labels_tight = cluster_tight.fit_predict(rerank_dist)
                 pseudo_labels_loose = cluster_loose.fit_predict(rerank_dist)
                 _det.stage(f"epoch{epoch}_dbscan")
@@ -717,6 +723,8 @@ def main_worker(args):
                 # Impose ML and CL constraints on the final pseudo labels
                 _ckpt(f"epoch{epoch}_preNP3", np.array(constrained_pseudo_labels))
                 _save.labels_pre(epoch, np.array(constrained_pseudo_labels))
+                if _dump.on():
+                    _dump.put("pre_np3", np.array(constrained_pseudo_labels).astype(np.int32))
                 if sampler is not None:
                     # ml_pairs/cl_pairs only exist on the sampler path
                     _ckpt(
@@ -732,6 +740,8 @@ def main_worker(args):
                         cl_pairs=cl_pairs,
                     )
                     _ckpt(f"epoch{epoch}_postNP3", np.array(constrained_pseudo_labels))
+                    if _dump.on():
+                        _dump.put("post_np3_before", np.array(constrained_pseudo_labels).astype(np.int32))
                     for i, label in enumerate(constrained_pseudo_labels):
                         fname, _, cid = pseudo_labeled_dataset[i]
                         pseudo_labeled_dataset[i] = fname, label, cid
@@ -739,6 +749,11 @@ def main_worker(args):
                     # [merge-oracle] D2.1: extra merge questions after this cycle's ConSam answers and re-clustering; no-op unless --merge-queries
                     if _merge.active(args, epoch):
                         _units_before = len(np.unique(pseudo_labels.cpu().numpy()))
+                        if _dump.on():  # [dump-merge-state] state at the start of the merge step (copies only)
+                            _dump.rng("before")
+                            _dump.put("rerank_f32", rerank_dist.cpu().numpy() if hasattr(rerank_dist, "cpu") else np.asarray(rerank_dist))
+                            _dump.put("ml_before", _dump.pairs(ml_pairs)); _dump.put("cl_before", _dump.pairs(cl_pairs))
+                            _dump.put("bank_raw_sha256", np.array(hashlib.sha256(memory.features.detach().cpu().numpy().tobytes()).hexdigest()))
                         _mfeat = F.normalize(memory.features.detach().float(), dim=1).cpu().numpy()
                         _gt_ids = np.unique(np.array(gt_labels), return_inverse=True)[1]
                         _ds_ids = np.unique(np.array(_pair_ds), return_inverse=True)[1]
@@ -770,6 +785,9 @@ def main_worker(args):
                         _mstats["epoch"] = int(epoch)
                         print("[merge-queries]", json.dumps(_mstats), flush=True)
                         _merge.update_record(record, epoch, sampler, ml_pairs, cl_pairs, _mstats, _cap_log)
+                        if _dump.on():
+                            _dump.put("post_np3_after", pseudo_labels.cpu().numpy().astype(np.int32)); _dump.rng("after")
+                            _dump.finish(args, epoch, (int(epoch) - int(args.al_offset)) // int(args.eval_step), ml_pairs, cl_pairs)
 
                 # [oracle-merge] E1 upper bound (GT): merge units by majority identity; returns the inputs untouched unless --oracle-merge
                 pseudo_labels, pseudo_labeled_dataset = _oracle.apply(
@@ -1142,6 +1160,7 @@ if __name__ == "__main__":
     )
     parser.add_argument("--merge-routing", type=str, default="off", help="off | yield: number of merge questions per cycle by yield (infra/merge_fuse.py; needs fuse_u|fuse_sel and --human-pair-cap)")
     parser.add_argument("--merge-species-cache", type=str, default=_mfuse.SPECIES_DEFAULT, help="fuse modes: .npy of the species of every pool image, with a <file>.json sidecar")
+    parser.add_argument("--dump-merge-state", type=str, default=None, metavar="DIR", help="fuse modes: write one full dump (float32 bank, rerank matrix, DBSCAN/FINCH/pre-NP3/post-NP3 labels, ML/CL before and after, candidates and features, scorer P, questions, RNG) per merge cycle to DIR (infra/merge_dump.py)")
     parser.add_argument("--merge-state-dir", type=str, default=None, help="fuse modes: where each merge cycle saves its pre-merge labels, memory bank (float16) and fitted models")
     parser.add_argument("--merge-dino-cache", type=str, default=_merge.DINO_CACHE_DEFAULT,
                         help="dino20: .npy of frozen DINOv2-large CLS features of the pool, with a <file>.json sidecar (tools/partner_d3/dino_cache.py)")

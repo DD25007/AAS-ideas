@@ -260,7 +260,7 @@ def routing_budget(cap, consumed, k):
     return max(0, (int(cap) - int(consumed) - R_RES[int(k)]) // (N_CYCLES - int(k)))
 
 
-def _ask_fuse(labels, feats, ml_pairs, cl_pairs, gt, ds, ds_names, species_img, rerank, dino, history, q_max, selection="full", route=None, forced_answers=None, k_nn=20, cycle=0):
+def _ask_fuse(labels, feats, ml_pairs, cl_pairs, gt, ds, ds_names, species_img, rerank, dino, history, q_max, selection="full", route=None, forced_answers=None, k_nn=20, cycle=0, dump=None):
     """-> dict(answers [(a, b, same)], stats, qlog, history (extended by this cycle's answers), model (final fit on history + this cycle), fits (every refit), routing).
     labels (N,) int, feats (N, D) float32 memory bank, gt (N,) int, ds (N,) int dataset index, ds_names list, species_img (N,) str, rerank (N, N) float32 numpy,
     dino (N, 1024) float32, history: History of earlier cycles.  q_max = number of questions (M_FU) or B_k (routing).
@@ -285,6 +285,9 @@ def _ask_fuse(labels, feats, ml_pairs, cl_pairs, gt, ds, ds_names, species_img, 
     key2i = {(int(u), int(v)): i for i, (u, v) in enumerate(pairs.tolist())}
     sp_list = sorted(set(sp_pair.tolist()) | set(history.sp.tolist()))
     model = Fuse(sp_list, selection)
+    if dump is not None:                                     # [dump-merge-state] copies only; nothing below reads them
+        dump.update(cand_pairs=pairs.copy(), cand_X=X.copy(), cand_species=np.asarray(sp_pair).astype("<U32"), unit=np.asarray(g["unit"]).copy(), unit_dataset=np.asarray(udom).copy(),
+                    unit_species=np.asarray(usp).astype("<U32"), unit_size=size.copy(), medoid=np.asarray(medoid).copy(), scores=[])
 
     Q = Questioner(g, len(labels), ml_pairs, cl_pairs, gt, forced_answers)
     answers, qlog, fits, cur_ids, cur_y, cur_sp = [], [], [], [], [], []
@@ -304,6 +307,8 @@ def _ask_fuse(labels, feats, ml_pairs, cl_pairs, gt, ds, ds_names, species_img, 
         rem = np.where(~asked_pool)[0]
         sc = model.scores(X[rem], sp_pair[rem])
         scores_last[rem] = sc
+        if dump is not None:
+            dump["scores"].append((len(answers), scores_last.copy()))
         state.update(phase="fuse", order=[(int(pairs[i, 0]), int(pairs[i, 1])) for i in rem[np.argsort(-sc, kind="stable")]], i=0)
 
     def tail():                                              # only if the whole candidate pool is exhausted: the D3 tail (all other same-dataset pairs, centroid order)
@@ -409,7 +414,9 @@ def cycle_step(args, epoch, labels, feats, ml_pairs, cl_pairs, gt, ds, ds_names,
     else:
         q_max = int(args.merge_q_per_cycle)
     rr = rerank.cpu().numpy() if hasattr(rerank, "cpu") else rerank
-    out = ask_fuse(labels, feats, ml_pairs, cl_pairs, gt, ds, ds_names, species_img, rr, dino, hist, q_max, selection=sel, route=route, k_nn=20, cycle=k)
+    from infra import merge_dump as _MD
+    dump = {} if _MD.on() else None
+    out = ask_fuse(labels, feats, ml_pairs, cl_pairs, gt, ds, ds_names, species_img, rr, dino, hist, q_max, selection=sel, route=route, k_nn=20, cycle=k, dump=dump)
     st, a = out["stats"], out["answers"]
     assert len(a) <= q_max, "more merge questions than the cycle's budget"
     if args.human_pair_cap is not None:
@@ -418,6 +425,8 @@ def cycle_step(args, epoch, labels, feats, ml_pairs, cl_pairs, gt, ds, ds_names,
         assert len(a) <= route["B_k"]
         st["routing"] = out["routing"]
     st["stop_reason"] = out["stop"]; st["q_max"] = int(q_max)
+    if dump is not None:
+        _MD.put_fuse(dump, out, hist, feats, out["qlog"], st)
     with open(os.path.join(logd, f"questions_epoch{epoch}.jsonl"), "w") as f:
         for q in out["qlog"]:
             f.write(json.dumps(q) + "\n")

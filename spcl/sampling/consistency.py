@@ -57,6 +57,7 @@ class ConsistencySampling(BaseSampling):
         self.last_selection_order = []  # [merge-oracle] (pair, is_ml) in the order this call produced them; bookkeeping only
         sim_thresh = self.args.consam_sim_thresh
         k_medoids = self.args.consam_k
+        consam_fixes = bool(getattr(self.args, "consam_fixes", False))  # off: the authors' behaviour, bit for bit
         try:
             assert features is not None and rerank_dist is not None
             features = features.to('cpu').numpy()
@@ -264,12 +265,22 @@ class ConsistencySampling(BaseSampling):
                 prob = np.zeros(len(pair))
                 if len(pair_ii) > 0:
                     prob[inlier_inlier] = 1 - pairwise_distances[pair_ii[:, 0], pair_ii[:, 1]]
-                    prob[inlier_inlier][prob[inlier_inlier] < sim_thresh] = 0
+                    if consam_fixes:  # real assignment: the line below assigns into a copy (boolean-index result) and is a no-op
+                        _p = prob[inlier_inlier]
+                        _p[_p < sim_thresh] = 0
+                        prob[inlier_inlier] = _p
+                    else:
+                        prob[inlier_inlier][prob[inlier_inlier] < sim_thresh] = 0
                     prob[inlier_inlier] = prob[inlier_inlier] / prob[inlier_inlier].sum() if prob[inlier_inlier].sum() > 0 else 0
                     # prob[inlier_inlier] = log_softmax(prob[inlier_inlier])
                 if len(pair_mixed) > 0:
                     prob[mixed_pairs] = 1 - pairwise_distances[pair_mixed[:, 0], pair_mixed[:, 1]]
-                    prob[mixed_pairs][prob[mixed_pairs] < sim_thresh] = 0
+                    if consam_fixes:
+                        _p = prob[mixed_pairs]
+                        _p[_p < sim_thresh] = 0
+                        prob[mixed_pairs] = _p
+                    else:
+                        prob[mixed_pairs][prob[mixed_pairs] < sim_thresh] = 0
                     prob[mixed_pairs] = prob[mixed_pairs] / prob[mixed_pairs].sum() if prob[mixed_pairs].sum() > 0 else 0
                     # prob[mixed_pairs] = log_softmax(prob[mixed_pairs])
 
@@ -316,9 +327,16 @@ class ConsistencySampling(BaseSampling):
                         continue
                     medoid_j_global = medoids[j]
                     distances_to_other_medoids.append(pairwise_distances[medoid_i_global, medoid_j_global])
-                k_medoids = 5
-                closest_k = np.argsort(distances_to_other_medoids)[:k_medoids]
-                for j in range(k_medoids):
+                if consam_fixes:
+                    # list position p stands for region p if p < i, p + 1 otherwise (region i is left out of the list); k from --consam_k
+                    other_regions = [j for j in range(n) if j != i]
+                    closest_k = [other_regions[p] for p in np.argsort(distances_to_other_medoids)[:k_medoids]]
+                    n_closest = len(closest_k)
+                else:
+                    k_medoids = 5
+                    closest_k = np.argsort(distances_to_other_medoids)[:k_medoids]
+                    n_closest = k_medoids
+                for j in range(n_closest):
                     medoid_j_global = medoids[closest_k[j]]
                     sim = 1 - pairwise_distances[medoid_i_global, medoid_j_global]
                     if sim < sim_thresh:
@@ -389,6 +407,10 @@ class ConsistencySampling(BaseSampling):
             # count_same = len(non_zero_p_y)
             # eps = count_cross / (count_cross + count_same)
             print("eps, beta1, beta2:", eps, self.beta1, self.beta2)
+            if consam_fixes:
+                print("[consam-fixes] U_os pairs %d (self-pairs %d), U_us entries %d (p>0: %d), k=%d, s_min=%s" % (
+                    len(cross_pairs), int((cross_pairs[:, 0] == cross_pairs[:, 1]).sum()) if len(cross_pairs) else 0,
+                    len(pairs), int((p_y > 0).sum()), self.args.consam_k, sim_thresh), flush=True)
             # count_cross = np.ceil(self.n * eps)
             # count_same = min(self.n - count_cross, len(non_zero_p_y))
 

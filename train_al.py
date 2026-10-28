@@ -1083,6 +1083,13 @@ if __name__ == "__main__":
         default=5,
         help="number of neighbor medoids for Consistency Sampling",
     )
+    parser.add_argument(
+        "--consam-fixes",
+        action="store_true",
+        default=False,
+        help="spcl/sampling/consistency.py: U_os partner index (no self-pairs, no shifted partners), consam_sim_thresh applied to U_us "
+             "by real assignment, k_medoids = --consam_k. Default off = the authors' behaviour, bit for bit.",
+    )
     # [canon-pairs] default False reproduces the published (bug-present) behaviour
     parser.add_argument(
         "--canonical-pairs",

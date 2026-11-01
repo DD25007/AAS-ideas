@@ -1,3 +1,148 @@
+# Phase K-R — clustering mathematics on exact, re-dumped M_FU merge states: all arms KILLED
+
+Written for: the project owner, who needs the mechanical verdicts and the caveats before deciding what to run next.
+
+Branch `k-cluster-math`, worktree `/storage/dd25007/AAS-ideas-k`. Pre-registered rules: `reports/phaseK_prereg.md` plus addenda 1 and 2 (hashes verified, below). Every number is in `/bhallukah/dd25007/phaseK/k_result.json` (full tables: `report_tables.md` in the same directory). The earlier attempt that stopped at G1 is kept at the end, marked superseded.
+
+## Bottom line
+
+- The 12 states were re-dumped on the GPU (12 segment replays) and **all three replay gates pass on all 12**: D0 (the dump does not perturb the run), G1 (every logged question, answer and order reproduced; P differs by exactly 0.0) and G2 (standalone NP3 reproduces the dumped partition before and after the answers).
+- **No arm is ALIVE.** K1-SW, K1-SQ, K2-MC, K2-IMG, K3, K4-V and K4-U are all KILLED by the pre-registered rules, applied mechanically.
+- One gate clause is not met as literally written: G3's "0 hard-constraint violations on the real states" shows 2 (CL pairs), both already inside one NP3 unit before the multicut ran. The solver introduced none and a merge-only multicut cannot remove them (section G3). No K2 verdict depends on this: K2-MC passes the rule on 0 of 12 states.
+- Cost: 57.4 GPU-h against a 43.3 GPU-h projection (the overrun and its causes are in the provenance table); CPU work about 2 CPU-h (estimated, not metered) against the 24 CPU-h cap.
+
+## Verdict table (rules from the prereg, applied by `tools/partner_k/aggregate.py`)
+
+| arm | rule | numbers | verdict |
+|---|---|---|---|
+| K1-SW (P·\|A\|·\|B\|) | macro pair recovery ≥ 1.05 × control on ≥ 10/12 states **and** SeaStar question share ≥ 0.80 × control (pooled) | 5/12 states; SeaStar share 0.0053 vs control 0.0344 = 0.155 | **KILLED** (both conditions fail) |
+| K1-SQ (P·√(\|A\|·\|B\|)) | same | 8/12 states; SeaStar share 0.0243 vs 0.0344 = 0.707 | **KILLED** (both conditions fail) |
+| K2-MC (NP3 + multicut) | needed merges fall ≥ 15 % and pairwise precision ≥ NP3 − 0.5 pp, on ≥ 10/12 | 0/12 states. The fall condition holds on 4 states (all epoch 20: 17.7, 19.6, 21.8, 22.1 %), but precision falls 0.85–3.11 pp on those 4. At epochs 30 and 40 the fall is 0.3–5.2 % | **KILLED** (no MATH NEEDED / THRESHOLD SUFFICES label is assigned, since it is not ALIVE; for the record MC's F1 is above the better of TH50/TH90 on 12/12) |
+| K2-IMG (image-level multicut) | same rule against NP3 | 0/12; precision 0.07–0.38 against NP3's 0.85–0.98 | **KILLED** |
+| K3 (persistence f8, f9) | merges recovered ≥ control + 2.0 pp on ≥ 10/12 | 1/12 (s3 ep30, +5.57 pp); mean difference −0.24 pp; no state excluded | **KILLED** |
+| K4-V (verify planned merges) | ≥ 1.05 × control on ≥ 10/12 and SeaStar guard | 2/12; guard passes (ratio 1.029) | **KILLED** |
+| K4-U (structural uncertainty) | same | 3/12; guard passes (ratio 1.297) | **KILLED** |
+
+Two descriptive observations that the rules do not use but a reader will want:
+
+- K1-SW and K1-SQ raise macro pair recovery in the early cycles (epoch 20: ratio 1.11–1.43 for SW, 1.55–1.74 for SQ, on all four seeds) and lose it by epoch 40 (SW 0.56–0.80, SQ 0.76–0.91). They also recover fewer merges (mean 320 and 520 against 718 for the control) and create about 3× the wrong joins (mean 4,875 and 4,544 against 1,655). The SeaStar questions are nearly all dropped by SW.
+- K2-MC has a real but small effect on the unit count (mean needed merges 1,372 → 1,204; F1 0.818 → 0.827; precision 0.9385 → 0.9322). It beats the threshold baselines in F1 everywhere (TH50 precision 0.39 on average: it merges everything above 0.5).
+
+## Step 1: the dump flag and gate D0
+
+`--dump-merge-state DIR` (default off; `infra/merge_dump.py`, hooks in `train_al.py` and `infra/merge_fuse.py`, commit `10f58f4`). At each merge cycle it writes one `merge_state_s<train_seed>_epoch<epoch>.npz` with the float32 bank used for scoring, the run's float32 rerank matrix, the DBSCAN, FINCH, pre-NP3 and post-NP3 labels (before and after the answers), ML/CL lists before and after, the candidate list with its 7 features, the scorer coefficients at every refit, every asked question with P, answer and position, and the RNG states. The CPU plumbing test (`tools/partner_k/test_dump_offline.py`) shows identical questions with and without the flag.
+
+**D0 passes on all 12 segments.** For each: all 1,250 questions identical in all fields, answers identical, P bitwise equal, pre-merge labels identical, float16 bank identical, and every tensor of the new `resume_epoch<E>.pth` bit-equal to the original run's (263,938 leaves compared for s0 ep40, 0 mismatches; the counts per segment are in `dump/replay/s<S>_ep<E>/d0.json`).
+
+## Step 2: per-state replay provenance
+
+Every state is a **segment replay** from `resume_epoch<E−10>.pth` (the resume file at the end of epoch E−10 holds the bank used by the cycle at the start of epoch E; `resume_epoch<E>` holds a later bank and cannot be used). No seed needed a full replay from epoch 0. Hours are card-held wall hours from the `started`/`finished` stamps.
+
+| seed | epoch | projection (GPU-h) | actual (GPU-h) | card | note |
+|---|---|---|---|---|---|
+| 0 | 20 | 2.95 | 1.48 | 5 | the D0 gate segment, run alone first |
+| 0 | 30 | 3.47 | 7.96 | 0 | 2.3 × projection; cause not diagnosed (shared card) |
+| 0 | 40 | 3.29 | 4.84 | 3 | |
+| 1 | 20 | 4.54 | 4.96 | 5 | |
+| 1 | 30 | 4.18 | 5.45 | 6 | |
+| 1 | 40 | 3.68 | 5.74 | 2 | first start lost to a slot-lock race (no GPU time) |
+| 2 | 20 | 3.46 | 4.42 | 3 | |
+| 2 | 30 | 3.02 | 4.08 | 6 | |
+| 2 | 40 | 3.17 | 4.14 | 3 | attempt 1 died at start-up (Faiss cuBLAS assertion, exit 134) after 0.25 h |
+| 3 | 20 | 3.69 | 3.59 | 1 | |
+| 3 | 30 | 4.03 | 3.57 | 4 | |
+| 3 | 40 | 3.83 | 4.43 | 4 | attempt 1 hit a CUDA OOM after 2.48 h (exit 1) |
+
+Projection 43.3 GPU-h; successful segments 54.6 GPU-h; failed attempts 2.7 GPU-h (s2 ep40 0.25, s3 ep40 2.48); **total 57.4 GPU-h**, 33 % over the projection. The overrun is not from any change to the runs (they are deterministic and D0 passes) but from the shared cards (the projection used the original runs' load). No run was stopped for the overrun. The three failures were resource failures (card taken by another job), not numerical; the failed attempt directories are kept as `s*_ep40.failed1`.
+
+**Incident, s3 ep40.** A tool timeout left two copies of the retry wrapper for this segment running. At 11:58 the second one found `attempt.log` present, counted that as a failed attempt and renamed the live run's output directory to `s3_ep40.failed2` while the run was at epoch 30 (the live run's `attempt.log` therefore sits there; I copied it back). I killed the duplicate and restored `hist_epoch30.npz`, `cmd.txt` and `started` into the new `s3_ep40/` before the run reached the merge step. D0 for this segment passes (it compares the dump and the full resume file bitwise with the original run), so the rename did not change the result. The `s3_ep40.failed2` directory is the same run as `s3_ep40`, not an extra attempt, and its 4.42 GPU-h is not counted twice above.
+
+Dumps: 30 GB under `/bhallukah/dd25007/phaseK/dump/replay/` (not committed).
+
+## Gates G1–G3
+
+**G1 (addendum 1): PASS on 12/12, strict.** The harness on dumped inputs reproduces all 1,250 logged questions of every state: same pairs in the same order, same answers, candidate lists bitwise equal; max |P − logged P| = 0.0 (the 1e-12 criterion and the 1e-6 fallback were not needed). Both the infra `ask_fuse` and the K question loop (control arm) were checked. Table: `report_tables.md`.
+
+**G2 (addendum 1): PASS on 12/12.** Standalone NP3 (`constrained_clustering`, `~DBSCAN`, `min_samples=4`, canonical pairs on, per-cluster skip off) on the dumped pre-NP3 labels, constraints and float32 rerank matrix reproduces the dumped post-NP3 partition exactly (identical up to label names), both before the answers and after them. Cluster counts after the answers: 1,838–3,466 (per state in `report_tables.md`).
+
+**G3 (multicut solver).**
+
+| solver | exact on 200 random graphs (3–8 nodes) | mean energy gap | max gap |
+|---|---|---|---|
+| nifty 1.2.4 (conda-forge) GAEC + Kernighan–Lin, **used for K2/K4** | 191 (95.5 %) | 0.0231 | 2.243 |
+| my numpy GAEC + multi-way KL + joins (cross-check) | 197 (98.5 %) | 0.0126 | 2.243 |
+
+nifty never returned an energy below the brute-force optimum. No pass threshold was set for the share (addendum 2). On the real state s0 ep20 the two solvers agreed (development check; not repeated on the other states).
+
+**Real-state constraint clause: 2 violations, both inherited.** The prereg asks for 0 hard-constraint violations on the real states. K2-MC has 2 CL violations (s1 ep20 and s2 ep20, one each) and 0 ML violations. In both, the CL pair lies inside a single NP3 unit already after NP3 (NP3 itself has the same 2 violations, `cl_inside_one_node` = 2); a merge-only multicut cannot split a unit. So the solver introduced 0 violations, but the literal "0 violations" is not met. For reference the naive threshold baselines violate many more: TH50 64,411 CL violations, TH90 5,339 over the 12 states. K2-IMG: 0 CL and 0 ML violations. I report this as an unmet clause rather than a silent pass; it does not change any verdict (K2-MC fails the rule on 12/12 states without reference to it).
+
+## Per-state and per-dataset tables
+
+`report_tables.md` has every table: G1 and G2 per state; K1 (SW, SQ), K4 (V, U) and K3 per state; K1 and K4 per dataset (pair recovery and questions); K2-MC pooled counts per state, macro precision/F1 per state, means over the states, and per dataset; K2-IMG per state. Headline numbers are in the verdict table above. Duplicates: the 596 pool images in byte-identical groups (592 CatIndividualImages, 4 PrimFace) are deleted from every count; per state 14,192 GT pairs are removed, 5,432–8,631 missing pairs (varies with the round), and 40–79 asked questions touch a duplicate image (per state in `k_result.json` under `dup_removed`).
+
+## Cliff check (K2, descriptive; summed over the 12 states)
+
+Pairs that NP3+MC joins beyond NP3, grouped by the model type of the species in the end-of-round fit.
+
+| group | dataset-states | pairs newly joined by MC | of which wrong | wrong share | new correct pairs |
+|---|---|---|---|---|---|
+| young (species model, < 100 minority) | 74 | 40,874 | 6,548 | 0.160 | 34,326 |
+| mature (≥ 100 minority) | 44 | 54,561 | 19,993 | 0.366 | 34,568 |
+| pooled-model species | 38 | 19,328 | 4,895 | 0.253 | 14,433 |
+
+The extra wrong joins are not concentrated in the young-species "cliff" group; the mature species have the highest wrong share.
+
+## Deviations
+
+1. **Solver:** nifty (addendum 2) for all K2/K4 solves; the numpy solver is only a cross-check (G3 table). It was compared on real states only at s0 ep20.
+2. **K3 round-1 candidates** are recomputed from the float16 bank in the E1 state directories (no dump exists for round 1); rounds 2–3 use the dumps (row checks in `k_result.json`, `K3.checks`).
+3. **G3 real-state clause** not literally met (2 inherited violations, above).
+4. **Replay failures and retries:** s1 ep40 (slot-lock race), s2 ep40 (cuBLAS init), s3 ep40 (CUDA OOM); the queue launcher had no retry (my bug), fixed by `retry_segment.sh`. The duplicated retry wrapper incident for s3 ep40 is described above.
+5. **GPU cost** overran the projection by 33 %.
+6. **CPU time was not metered**; the figure below is an estimate.
+
+## Not measured, and why
+
+- Whether any of these ideas helps in a **live, retrained run**. Everything here is offline on frozen states: the retrained encoder, the later rounds and the change in the pool after a different question order are not simulated. A killed arm means the offline measurement fails the rule, not that the idea cannot help once it also changes the representation.
+- K1-SW/SQ/K4 effects on **later rounds' scorer fits** beyond the refits inside one round (the scorer is refit every 250 answers inside the simulation; the next round's fit is not replayed).
+- The **numpy solver on all 12 real states** (only s0 ep20), and nifty's behaviour on graphs larger than 8 nodes against brute force (not enumerable; the real-state agreement with numpy is the only check).
+- **Per-species K1 thresholds** and any tuning of the 1.05 / 15 % / 2.0 pp rules: the rules were fixed beforehand and not tuned.
+- The cause of the **7.96 GPU-h for s0 ep30** (2.3 × projection); I did not investigate card contention.
+
+## Cost
+
+- GPU: **57.4 GPU-h** (43.3 projected): 12 successful segments 54.6, failed attempts 2.7 (3 attempts, 3 cards at different times). One job per card throughout.
+- CPU: about **2 CPU-h** (estimate: G1+G2+K1+K2+K2-IMG+K4 about 4 min wall per state on one core, K3 about 36 s per state, the G3 self-test, solver development and the nifty install). Cap 24 CPU-h: not approached.
+
+## Hash verification (done before writing this report)
+
+```
+651a4e0a76a8d82c10c507b8bb485393f207bcbc7ade3d9a8072b524619b1942  reports/phaseK_prereg.md
+1edbbbda221a955bf7497c17dc38c91565377e762d49c30e70c1b44d3ebe7ef4  reports/phaseK_prereg_addendum1.md
+25e69cbf5a0accf855514d350836763aace9df13d40615d47d64d4ad4fdf573c  reports/phaseK_prereg_addendum2.md
+```
+All three match their `.sha256` files.
+
+## Reproduce
+
+```
+cd /storage/dd25007/AAS-ideas-k
+sha256sum -c reports/phaseK_prereg.sha256 reports/phaseK_prereg_addendum1.sha256 reports/phaseK_prereg_addendum2.sha256
+# replay (GPU, one card each; gate with scripts/gpu_guard.sh)
+tools/partner_k/retry_segment.sh <seed> <epoch>          # epoch in 20 30 40, seed in 0 1 2 3
+# gates and arms (CPU)
+tools/partner_k/process_state.sh <seed> <epoch>          # D0, G1, G2, then K1, K2, K2-IMG, K4
+/storage/dd25007/conda_envs/hitl/bin/python tools/partner_k/k3.py <seed> <epoch>
+# G3 self-test: tools/partner_k/nifty_solve.py selftest   (nifty env)
+/storage/dd25007/conda_envs/hitl/bin/python tools/partner_k/aggregate.py   # writes k_result.json, report_tables.md
+```
+
+---
+
+# Appendix (superseded): attempt 1, which stopped at G1
+
+The text below is the first attempt's report, kept for the record. Its G1/G2/G3 conclusions are **superseded** by the sections above (the cause was the saved states, not the harness).
+
 # Phase K — clustering mathematics on the saved M_FU states: STOPPED at gate G1
 
 Branch `k-cluster-math` (worktree `/storage/dd25007/AAS-ideas-k`, from `cb795ac`, the head of `e3-scorer-fix`). Code: `tools/partner_k/g1_replay.py`. Numbers: `/bhallukah/dd25007/phaseK/k_result.json` (per-state G1 files `g1_s<seed>_ep<epoch>.json`, G2 probe `g2_probe.json`). CPU only, no GPU, no lock.

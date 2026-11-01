@@ -118,5 +118,8 @@ DI = {st: ld("k2img", *st) for st in STATES}; DI = {k: v for k, v in DI.items() 
 if DI:
     R["K2_IMG"] = k2_rule("IMG", DI, "K2-IMG (image-level multicut vs NP3)")
     R["K2_IMG"]["violations"] = dict(cl=sum(v["arms"]["IMG"]["violations_cl"] for v in DI.values()), ml=sum(v["arms"]["IMG"]["violations_ml"] for v in DI.values()))
+g3 = json.load(open(f"{PH}/g3_selftest.json")); R["G3"] = {k: v for k, v in g3.items() if k != "rows"}
+R["G3"]["real_state_violations"] = R.get("G3_real")
+T.append("### G3 multicut solver (200 random graphs, <= 8 nodes, brute force over all partitions)\n" + tab(["solver", "solved exactly", "share", "mean energy gap", "max energy gap"], [["nifty GAEC+KL (used)", g3["nifty_exact"], g3["nifty_share"], f'{g3["nifty_mean_gap"]:.4f}', f'{g3["nifty_max_gap"]:.3f}'], ["numpy GAEC+multi-way KL (cross-check)", g3["numpy_exact"], g3["numpy_share"], f'{g3["numpy_mean_gap"]:.4f}', f'{g3["numpy_max_gap"]:.3f}']]) + f"\nnifty never below the optimum: {g3['nifty_never_below_opt']}. Real states: K2-MC violations CL {R['G3_real']['mc_violations_cl']}, ML {R['G3_real']['mc_violations_ml']}.\n")
 json.dump(R, open(f"{PH}/k_result.json", "w"), indent=1, default=str); open(f"{PH}/report_tables.md", "w").write("\n".join(T))
 print(json.dumps({k: ({kk: vv for kk, vv in v.items() if kk not in ("per_state", "checks", "feature_stats")} if isinstance(v, dict) else v) for k, v in R.items() if k not in ("dup_removed",)}, default=str, indent=1)[:4000])

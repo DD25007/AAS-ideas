@@ -1,6 +1,6 @@
 # Phase CR pre-registration, addendum 1: operational definitions
 
-Written after gate G0 (passed on 12/12 states) and before any CR0, CR1, CR2 or CR3 number was computed. It makes the wording of `reports/phaseCR_prereg.md` (sha256 `cd7bfe8e…c2069`) operational; it changes no rule, threshold or arm.
+Written after gate G0 (passed on 12/12 states) and before any CR0, CR1, CR2 or CR3 number was computed. It makes the wording of `reports/phaseCR_prereg.md` (sha256 `cd7bfe8e…0f2c069`) operational; it changes no rule, threshold or arm.
 
 ## Common
 1. **Units / needed merges.** Round-start units = the labels `post_np3_before` of the dump (`KState.unit`, U units). A unit *holds* a GT identity if it contains at least one non-duplicate-file image of it. Per (dataset, identity) with m ≥ 1 holding units, needed merges = m − 1 (D1's definition: units holding it − 1); N = the sum, asserted equal to `needed` of the K metric `partition_counts` on the round-start partition. Duplicate-file images (596) are excluded from holding sets and from every count; candidate pairs and questions are not touched by this rule.

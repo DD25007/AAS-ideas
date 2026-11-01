@@ -11,6 +11,12 @@ into the training path, with the question loop of infra/merge_oracle.ask (closur
                              the first batch is always asked, then the next while the last batch's share of 'same' >= s_k = the share of 'same' among ConSam's own answers of the cycle.
                              Under routing the later cycles' merge questions are NOT reserved in the ConSam budget (the formula leaves R_k for ConSam instead).
 
+  --merge-order macro_norm   (Phase CR-E; needs a fuse mode; default `p` = the order above, unchanged) from merge cycle 2 on, the not-yet-asked candidate pair asked next is the one
+                             with the largest  P * |comp(A)| * |comp(B)| / M_d  (P = the current scorer probability, refitted every 250 answers; |comp| = size in images of the
+                             transitive-closure component of the unit, recomputed after every answer; M_d = sum over the dataset's candidate pairs of P0 * |A| * |B| with the round-start
+                             P0 and round-start unit sizes, constant during the round).  Same formula as tools/partner_cr/sim.py arm 'cr2'.  No ground truth in the score.
+                             Cycle 1 (the R_DINO warm-up) and every cycle with the flag off are untouched.
+
 Ground truth enters only through `gt[a] == gt[b]` in the answer step (or `forced_answers`, an offline test hook).  Nothing here uses a random number generator except the
 fixed-seed fold split of the E1.0 AUC (random_state=0).
 """
@@ -37,6 +43,8 @@ EVERY = 250                        # refit / routing batch
 R_RES = {0: 25176, 1: 14719, 2: 7025, 3: 2723, 4: 0}
 N_CYCLES = 5
 SPECIES_DEFAULT = "/bhallukah/dd25007/phaseE1/pool_species.npy"
+ORDERS = ("p", "macro_norm")
+MACRO_FIRST_CYCLE = 2              # --merge-order macro_norm acts from this AL cycle on (cycle 1 keeps the R_DINO warm-up order)
 
 
 # ------------------------------------------------------------------ pool species
@@ -260,11 +268,13 @@ def routing_budget(cap, consumed, k):
     return max(0, (int(cap) - int(consumed) - R_RES[int(k)]) // (N_CYCLES - int(k)))
 
 
-def _ask_fuse(labels, feats, ml_pairs, cl_pairs, gt, ds, ds_names, species_img, rerank, dino, history, q_max, selection="full", route=None, forced_answers=None, k_nn=20, cycle=0, dump=None):
+def _ask_fuse(labels, feats, ml_pairs, cl_pairs, gt, ds, ds_names, species_img, rerank, dino, history, q_max, selection="full", route=None, forced_answers=None, k_nn=20, cycle=0, dump=None, merge_order="p"):
     """-> dict(answers [(a, b, same)], stats, qlog, history (extended by this cycle's answers), model (final fit on history + this cycle), fits (every refit), routing).
     labels (N,) int, feats (N, D) float32 memory bank, gt (N,) int, ds (N,) int dataset index, ds_names list, species_img (N,) str, rerank (N, N) float32 numpy,
     dino (N, 1024) float32, history: History of earlier cycles.  q_max = number of questions (M_FU) or B_k (routing).
-    route = None or dict(s_k=<share of same among ConSam's answers this cycle>): batches of 250, stop when the last batch's same-rate < s_k.  Ground truth only in the answer step."""
+    route = None or dict(s_k=<share of same among ConSam's answers this cycle>): batches of 250, stop when the last batch's same-rate < s_k.
+    merge_order 'p' (default) | 'macro_norm' (acts when cycle >= MACRO_FIRST_CYCLE and the scorer is in use; see the module docstring).  Ground truth only in the answer step."""
+    assert merge_order in ORDERS
     g = MO.unit_geometry(labels, feats, ds)
     U, members, udom, medoid = g["U"], g["members"], g["udom"], g["medoid"]
     usp = unit_species(members, species_img)
@@ -295,6 +305,10 @@ def _ask_fuse(labels, feats, ml_pairs, cl_pairs, gt, ds, ds_names, species_img, 
     asked_pool = np.zeros(len(pairs), bool)
     state = dict(phase="static", order=static, i=0, tail_from=n_first)
     batch_rates, stop = [], None
+    # --merge-order macro_norm (CR-E): arrays for the dynamic argmax; None = the ordinary precomputed order
+    mn = None
+    if merge_order == "macro_norm" and int(cycle) >= MACRO_FIRST_CYCLE:
+        mn = dict(A=pairs[:, 0], B=pairs[:, 1], dead=np.zeros(len(pairs), bool), Md=None, last=-1, roots=None, csz=None, n_ds=len(ds_names), eff=np.full(len(pairs), np.nan))
 
     def fit_now():
         Xa = np.vstack([history.X, X[cur_ids]]) if cur_ids else history.X
@@ -309,7 +323,24 @@ def _ask_fuse(labels, feats, ml_pairs, cl_pairs, gt, ds, ds_names, species_img, 
         scores_last[rem] = sc
         if dump is not None:
             dump["scores"].append((len(answers), scores_last.copy()))
-        state.update(phase="fuse", order=[(int(pairs[i, 0]), int(pairs[i, 1])) for i in rem[np.argsort(-sc, kind="stable")]], i=0)
+        if mn is not None:
+            if mn["Md"] is None:                              # round-start M_d (sim.py arm 'cr2'): sum over the dataset's candidate pairs of P0*|A|*|B|, round-start sizes, constant in the round
+                w0 = scores_last * size[mn["A"]] * size[mn["B"]]; da = udom[mn["A"]]
+                mn["Md"] = np.bincount(da, weights=w0, minlength=mn["n_ds"])[da]
+            state.update(phase="fuse", order=[], i=0)
+        else:
+            state.update(phase="fuse", order=[(int(pairs[i, 0]), int(pairs[i, 1])) for i in rem[np.argsort(-sc, kind="stable")]], i=0)
+
+    def macro_pick():
+        """index of the not-yet-asked, not-dead candidate pair with the largest P*|comp(A)|*|comp(B)|/M_d, or None (first index on ties, as np.argmax in sim.py)"""
+        if mn["last"] != Q.n + Q.free:
+            mn["last"] = Q.n + Q.free; mn["roots"] = np.array([Q.cuf.find(u) for u in range(U)]); mn["csz"] = np.bincount(mn["roots"], weights=size, minlength=U)
+        w = mn["csz"][mn["roots"][mn["A"]]] * mn["csz"][mn["roots"][mn["B"]]]
+        eff = scores_last * w / mn["Md"]
+        mn["eff"] = eff
+        eff = np.where(asked_pool | mn["dead"], -np.inf, eff)
+        pi = int(np.argmax(eff))
+        return pi if np.isfinite(eff[pi]) else None
 
     def tail():                                              # only if the whole candidate pool is exhausted: the D3 tail (all other same-dataset pairs, centroid order)
         for A, B in static[n_first:]:
@@ -320,7 +351,10 @@ def _ask_fuse(labels, feats, ml_pairs, cl_pairs, gt, ds, ds_names, species_img, 
         replan()
     tail_it = None
     while len(answers) < q_max:
-        if state["i"] >= len(state["order"]):
+        pm = macro_pick() if (mn is not None and state["phase"] == "fuse") else None
+        if pm is not None:
+            A, B = int(pairs[pm, 0]), int(pairs[pm, 1])
+        elif state["i"] >= len(state["order"]):
             if tail_it is None and state["phase"] == "fuse":
                 tail_it = tail()
             if tail_it is None:
@@ -333,6 +367,8 @@ def _ask_fuse(labels, feats, ml_pairs, cl_pairs, gt, ds, ds_names, species_img, 
             A, B = state["order"][state["i"]]; state["i"] += 1
         r = Q.step(A, B)
         if r is None:
+            if pm is not None:
+                mn["dead"][pm] = True
             continue
         a, b, same = r
         key = (min(A, B), max(A, B)); pi = key2i.get(key)
@@ -341,6 +377,8 @@ def _ask_fuse(labels, feats, ml_pairs, cl_pairs, gt, ds, ds_names, species_img, 
         p = float(scores_last[pi]) if (state["phase"] == "fuse" and pi is not None and not np.isnan(scores_last[pi])) else None
         qlog.append(dict(cycle=int(cycle), batch=n0 // EVERY, n=n0, unit_a=int(A), unit_b=int(B), img_a=a, img_b=b, dataset=ds_names[int(udom[A])], species=str(usp[A]),
                          scorer=scorer, p_same=p, answer=bool(same), in_pool=pi is not None))
+        if pm is not None:
+            qlog[-1]["merge_order"] = "macro_norm"; qlog[-1]["eff"] = float(mn["eff"][pm])
         answers.append((a, b, same))
         if pi is not None:
             asked_pool[pi] = True; cur_ids.append(pi); cur_y.append(int(same)); cur_sp.append(sp_pair[pi])
@@ -375,6 +413,9 @@ def _ask_fuse(labels, feats, ml_pairs, cl_pairs, gt, ds, ds_names, species_img, 
              "free_merges_not_asked": Q.free, "skipped_implied_different": Q.skipped,
              "by_dataset_index": {str(k): {"same": v[0], "different": v[1]} for k, v in sorted(by_ds.items())},
              "checks": {"cross_dataset": int(sum(1 for x, y, _ in answers if ds[x] != ds[y])), "self_pair": int(sum(1 for x, y, _ in answers if x == y)), "repeated": n_rep}}
+    if mn is not None:
+        stats["merge_order"] = "macro_norm"; stats["macro_norm_dead_pairs"] = int(mn["dead"].sum())
+        stats["macro_norm_Md_by_dataset"] = {ds_names[d]: (float(mn["Md"][np.where(udom[mn["A"]] == d)[0][0]]) if (udom[mn["A"]] == d).any() else None) for d in range(len(ds_names))} if mn["Md"] is not None else None
     routing = None
     if route is not None:
         routing = dict(route, batch_same_rates=batch_rates, partial_batch=(partial, round(sum(1 for x in answers[-partial:] if x[2]) / partial, 4)) if partial else None,
@@ -416,7 +457,8 @@ def cycle_step(args, epoch, labels, feats, ml_pairs, cl_pairs, gt, ds, ds_names,
     rr = rerank.cpu().numpy() if hasattr(rerank, "cpu") else rerank
     from infra import merge_dump as _MD
     dump = {} if _MD.on() else None
-    out = ask_fuse(labels, feats, ml_pairs, cl_pairs, gt, ds, ds_names, species_img, rr, dino, hist, q_max, selection=sel, route=route, k_nn=20, cycle=k, dump=dump)
+    out = ask_fuse(labels, feats, ml_pairs, cl_pairs, gt, ds, ds_names, species_img, rr, dino, hist, q_max, selection=sel, route=route, k_nn=20, cycle=k, dump=dump,
+                    merge_order=getattr(args, "merge_order", "p"))
     st, a = out["stats"], out["answers"]
     assert len(a) <= q_max, "more merge questions than the cycle's budget"
     if args.human_pair_cap is not None:

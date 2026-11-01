@@ -61,6 +61,12 @@ def check_args(args, parser):
         parser.error("--merge-queries is exclusive with --full-supervision and --oracle-merge")
     if args.merge_queries not in MODES:
         parser.error("--merge-queries must be one of " + "|".join(MODES))
+    if getattr(args, "merge_order", "p") not in ("p", "macro_norm"):
+        parser.error("--merge-order must be p|macro_norm")
+    if getattr(args, "merge_order", "p") != "p" and args.merge_queries not in ("fuse_u", "fuse_sel"):
+        parser.error("--merge-order macro_norm needs --merge-queries fuse_u|fuse_sel")
+    if getattr(args, "merge_order", "p") != "p" and getattr(args, "merge_routing", "off") != "off":
+        parser.error("--merge-order macro_norm is not defined together with --merge-routing")
     if getattr(args, "merge_routing", "off") not in ("off", "yield"):
         parser.error("--merge-routing must be off|yield")
     if getattr(args, "merge_routing", "off") == "yield" and (args.merge_queries not in ("fuse_u", "fuse_sel") or args.human_pair_cap is None):

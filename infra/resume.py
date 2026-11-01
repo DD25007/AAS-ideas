@@ -40,6 +40,14 @@ KEY_ARGS = ("dataset", "subset", "sampler", "seed", "split_seed", "partition_see
             "np3_per_cluster_skip")
 
 
+def _saved_args(args):
+    """the KEY_ARGS; --merge-order (CR-E) is recorded only when it is not the default `p`, so the resume files of every flag-off run keep exactly their old content"""
+    d = {k: getattr(args, k, None) for k in KEY_ARGS}
+    if getattr(args, "merge_order", "p") != "p":
+        d["merge_order"] = args.merge_order
+    return d
+
+
 def save_epochs(args):
     spec = getattr(args, "resume_save_epochs", None) or ""
     return {int(x) for x in str(spec).split(",") if x.strip() != ""}
@@ -54,7 +62,7 @@ def save(args, epoch, model, memory, optimizer, lr_scheduler, sampler, best_mAP,
     state = {
         "format": "aas-ideas/resume/v1",
         "epoch": int(epoch),
-        "args": {k: getattr(args, k, None) for k in KEY_ARGS},
+        "args": _saved_args(args),
         "model": model.state_dict(),
         "optimizer": optimizer.state_dict(),
         "lr_scheduler": lr_scheduler.state_dict(),
@@ -91,6 +99,12 @@ def maybe_load(args, model, memory, optimizer, lr_scheduler, sampler):
         raise RuntimeError(f"{path}: not a resume file written by infra/resume.py")
     mismatch = {k: (v, getattr(args, k, None)) for k, v in state["args"].items()
                 if getattr(args, k, None) != v}
+    # --merge-order (CR-E): a file without the key was written with `p`.  Switching `p` -> macro_norm is allowed only while no merge cycle >= 2 has run (the order acts from cycle 2 on)
+    saved_order = state["args"].get("merge_order", "p"); want_order = getattr(args, "merge_order", "p")
+    if saved_order != want_order and "merge_order" in state["args"]:
+        mismatch["merge_order"] = (saved_order, want_order)
+    elif saved_order != want_order and int(state["epoch"]) >= int(args.al_offset) + 2 * int(args.eval_step):
+        mismatch["merge_order"] = (saved_order, want_order)
     if mismatch:
         raise RuntimeError(f"--resume refused: these arguments differ from the saved run: {mismatch}")
 

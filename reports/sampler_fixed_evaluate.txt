@@ -1,0 +1,99 @@
+CHECKS:
+  M_FU s0: attempts 1, tracebacks 0, final-table micro 0.635000 == epoch-49 micro 0.635000, macro 59.4115, final pairs 65011
+  M_FU s1: attempts 1, tracebacks 0, final-table micro 0.623900 == epoch-49 micro 0.623900, macro 58.9677, final pairs 63757
+  M_FU s2: attempts 1, tracebacks 0, final-table micro 0.632900 == epoch-49 micro 0.632900, macro 59.3038, final pairs 65669
+  M_FU s3: attempts 1, tracebacks 0, final-table micro 0.627400 == epoch-49 micro 0.627400, macro 59.6315, final pairs 63436
+  AAS_fixed s0: attempts 1, tracebacks 0, final-table micro 0.562800 == epoch-49 micro 0.562800, macro 53.5531, final pairs 31168
+  AAS_fixed s1: attempts 1, tracebacks 0, final-table micro 0.557300 == epoch-49 micro 0.557300, macro 52.5477, final pairs 30893
+  AAS_fixed s2: attempts 1, tracebacks 0, final-table micro 0.553800 == epoch-49 micro 0.553800, macro 52.9938, final pairs 30494
+  AAS_fixed s3: attempts 1, tracebacks 0, final-table micro 0.563300 == epoch-49 micro 0.563300, macro 53.7054, final pairs 31054
+  MFU_fixed s0: attempts 1, tracebacks 0, final-table micro 0.590000 == epoch-49 micro 0.590000, macro 56.0585, final pairs 30530
+  MFU_fixed s1: attempts 1, tracebacks 0, final-table micro 0.600100 == epoch-49 micro 0.600100, macro 56.7623, final pairs 30280
+  MFU_fixed s2: attempts 1, tracebacks 0, final-table micro 0.597000 == epoch-49 micro 0.597000, macro 56.2469, final pairs 30021
+  MFU_fixed s3: attempts 1, tracebacks 0, final-table micro 0.595400 == epoch-49 micro 0.595400, macro 56.8700, final pairs 30153
+
+FOUR ARMS (mean ± sd, ddof=1)
+  C0         macro 56.19 ± 0.25  micro 58.90 ± 0.52  per-seed macro [56.2, 55.9, 56.16, 56.51]  pairs [67358, 68413, 66129, 67358] (mean 67314.5)
+  M_FU       macro 59.33 ± 0.28  micro 62.98 ± 0.51  per-seed macro [59.41, 58.97, 59.3, 59.63]  pairs [65011, 63757, 65669, 63436] (mean 64468.2)
+  AAS_fixed  macro 53.20 ± 0.53  micro 55.93 ± 0.46  per-seed macro [53.55, 52.55, 52.99, 53.71]  pairs [31168, 30893, 30494, 31054] (mean 30902.2)
+  MFU_fixed  macro 56.48 ± 0.39  micro 59.56 ± 0.42  per-seed macro [56.06, 56.76, 56.25, 56.87]  pairs [30530, 30280, 30021, 30153] (mean 30246.0)
+
+MAIN  M_FU-fixed vs AAS-fixed: macro diff +3.28 pp, exact two-sided p = 0.0286 (70 splits), Hedges g = 6.11; micro diff +3.63 pp (p = 0.0286); per-seed macro diff [2.51, 4.21, 3.25, 3.16]
+  pairs of MFU_fixed <= pairs of AAS_fixed on every seed: True  -> VERDICT: POSITIVE
+
+desc  AAS-fixed vs C0: macro diff -2.99 pp, exact two-sided p = 0.0286 (70 splits), Hedges g = -6.27; micro diff -2.97 pp (p = 0.0286); per-seed macro diff [-2.65, -3.35, -3.17, -2.8]
+
+desc  M_FU-fixed vs M_FU: macro diff -2.84 pp, exact two-sided p = 0.0286 (70 splits), Hedges g = -7.28; micro diff -3.42 pp (p = 0.0286); per-seed macro diff [-3.35, -2.21, -3.06, -2.76]
+
+dataset                                     C0          M_FU     AAS_fixed     MFU_fixed MFUf-AASf  AASf-C0 MFUf-MFU
+AmvrakikosTurtles (turtle)        20.93 ± 1.93  23.13 ± 0.52  19.12 ± 0.28  21.81 ± 0.95     +2.70    -1.81    -1.32
+CatIndividualImages               67.85 ± 0.49  71.65 ± 0.38  64.85 ± 0.24  68.67 ± 0.70     +3.82    -3.00    -2.98
+Chicks4FreeID                     72.14 ± 1.29  74.87 ± 0.38  66.11 ± 1.80  70.79 ± 1.84     +4.68    -6.04    -4.08
+CowDataset                        82.33 ± 1.33  83.94 ± 0.35  79.41 ± 1.55  81.28 ± 0.93     +1.87    -2.92    -2.66
+DogFaceNet                        40.67 ± 0.68  43.95 ± 0.76  40.44 ± 0.24  42.58 ± 0.58     +2.15    -0.23    -1.37
+MPDD                              82.65 ± 0.69  83.83 ± 0.99  82.21 ± 0.65  82.69 ± 0.89     +0.47    -0.43    -1.14
+MultiCamCows2024                  59.94 ± 2.20  65.91 ± 2.20  51.86 ± 2.53  57.17 ± 3.18     +5.31    -8.08    -8.73
+PolarBearVidID                    60.39 ± 1.02  63.54 ± 2.10  58.13 ± 0.99  59.66 ± 1.85     +1.53    -2.25    -3.88
+PrimFace                          50.99 ± 0.92  57.02 ± 2.30  46.67 ± 2.07  54.43 ± 1.10     +7.76    -4.32    -2.59
+ReunionTurtles (turtle)           28.46 ± 0.76  28.96 ± 1.52  28.26 ± 0.57  29.01 ± 1.68     +0.75    -0.20    +0.05
+SeaStarReID2023                   78.94 ± 1.97  83.42 ± 2.13  70.45 ± 4.11  77.31 ± 1.28     +6.86    -8.48    -6.11
+SouthernProvinceTurtles (turtle)  55.34 ± 1.54  59.07 ± 1.19  55.70 ± 1.53  57.34 ± 3.07     +1.65    +0.36    -1.72
+ZakynthosTurtles (turtle)         29.91 ± 1.48  31.97 ± 3.21  28.40 ± 2.24  31.54 ± 1.03     +3.15    -1.50    -0.43
+
+AAS_fixed: per seed and cycle. drawn = ConSam draw (before the cycle-0 cut), net = ConSam pairs kept, merge = merge questions asked (q_max), pos = pool entries with p>0 (U_us p>0 + U_os), cap = ConSam sampler budget under --human-pair-cap, drop C/M = pairs the cap removed (ConSam: min(base budget, pos) - min(capped budget, pos); merge: 1250 - q_max)
+  s0 ep 0: drawn 17915, cut 0, net 17915, merge 0 (q_max None, None), pos 17969, cap-budget None, drop C/M 0/0, consumed after 17915, self-pairs asked 0
+  s0 ep10: drawn 4203, cut 0, net 4203, merge 0 (q_max None, None), pos 4520, cap-budget None, drop C/M 0/0, consumed after 22118, self-pairs asked 0
+  s0 ep20: drawn 3541, cut 0, net 3541, merge 0 (q_max None, None), pos 4209, cap-budget None, drop C/M 0/0, consumed after 25659, self-pairs asked 0
+  s0 ep30: drawn 3384, cut 0, net 3384, merge 0 (q_max None, None), pos 4642, cap-budget None, drop C/M 0/0, consumed after 29043, self-pairs asked 0
+  s0 ep40: drawn 2125, cut 0, net 2125, merge 0 (q_max None, None), pos 3115, cap-budget None, drop C/M 0/0, consumed after 31168, self-pairs asked 0
+  s1 ep 0: drawn 17915, cut 0, net 17915, merge 0 (q_max None, None), pos 17969, cap-budget None, drop C/M 0/0, consumed after 17915, self-pairs asked 0
+  s1 ep10: drawn 4065, cut 0, net 4065, merge 0 (q_max None, None), pos 4356, cap-budget None, drop C/M 0/0, consumed after 21980, self-pairs asked 0
+  s1 ep20: drawn 3584, cut 0, net 3584, merge 0 (q_max None, None), pos 4342, cap-budget None, drop C/M 0/0, consumed after 25564, self-pairs asked 0
+  s1 ep30: drawn 2971, cut 0, net 2971, merge 0 (q_max None, None), pos 3888, cap-budget None, drop C/M 0/0, consumed after 28535, self-pairs asked 0
+  s1 ep40: drawn 2358, cut 0, net 2358, merge 0 (q_max None, None), pos 3477, cap-budget None, drop C/M 0/0, consumed after 30893, self-pairs asked 0
+  s2 ep 0: drawn 17915, cut 0, net 17915, merge 0 (q_max None, None), pos 17969, cap-budget None, drop C/M 0/0, consumed after 17915, self-pairs asked 0
+  s2 ep10: drawn 4174, cut 0, net 4174, merge 0 (q_max None, None), pos 4509, cap-budget None, drop C/M 0/0, consumed after 22089, self-pairs asked 0
+  s2 ep20: drawn 3478, cut 0, net 3478, merge 0 (q_max None, None), pos 4201, cap-budget None, drop C/M 0/0, consumed after 25567, self-pairs asked 0
+  s2 ep30: drawn 2756, cut 0, net 2756, merge 0 (q_max None, None), pos 3618, cap-budget None, drop C/M 0/0, consumed after 28323, self-pairs asked 0
+  s2 ep40: drawn 2171, cut 0, net 2171, merge 0 (q_max None, None), pos 3085, cap-budget None, drop C/M 0/0, consumed after 30494, self-pairs asked 0
+  s3 ep 0: drawn 17915, cut 0, net 17915, merge 0 (q_max None, None), pos 17969, cap-budget None, drop C/M 0/0, consumed after 17915, self-pairs asked 0
+  s3 ep10: drawn 4524, cut 0, net 4524, merge 0 (q_max None, None), pos 4960, cap-budget None, drop C/M 0/0, consumed after 22439, self-pairs asked 0
+  s3 ep20: drawn 3783, cut 0, net 3783, merge 0 (q_max None, None), pos 4628, cap-budget None, drop C/M 0/0, consumed after 26222, self-pairs asked 0
+  s3 ep30: drawn 2699, cut 0, net 2699, merge 0 (q_max None, None), pos 3714, cap-budget None, drop C/M 0/0, consumed after 28921, self-pairs asked 0
+  s3 ep40: drawn 2133, cut 0, net 2133, merge 0 (q_max None, None), pos 3265, cap-budget None, drop C/M 0/0, consumed after 31054, self-pairs asked 0
+
+MFU_fixed: per seed and cycle. drawn = ConSam draw (before the cycle-0 cut), net = ConSam pairs kept, merge = merge questions asked (q_max), pos = pool entries with p>0 (U_us p>0 + U_os), cap = ConSam sampler budget under --human-pair-cap, drop C/M = pairs the cap removed (ConSam: min(base budget, pos) - min(capped budget, pos); merge: 1250 - q_max)
+  s0 ep 0: drawn 17915, cut 5000, net 12915, merge 0 (q_max None, None), pos 17969, cap-budget 26168, drop C/M 0/0, consumed after 12915, self-pairs asked 0
+  s0 ep10: drawn 5272, cut 0, net 5272, merge 1250 (q_max 1250, budget), pos 5611, cap-budget 13253, drop C/M 0/0, consumed after 19437, self-pairs asked 0
+  s0 ep20: drawn 3604, cut 0, net 3604, merge 1250 (q_max 1250, budget), pos 4446, cap-budget 7981, drop C/M 0/0, consumed after 24291, self-pairs asked 0
+  s0 ep30: drawn 2557, cut 0, net 2557, merge 1250 (q_max 1250, budget), pos 3617, cap-budget 4377, drop C/M 0/0, consumed after 28098, self-pairs asked 0
+  s0 ep40: drawn 1182, cut 0, net 1182, merge 1250 (q_max 1250, budget), pos 2283, cap-budget 1820, drop C/M 463/0, consumed after 30530, self-pairs asked 0
+  s1 ep 0: drawn 17915, cut 5000, net 12915, merge 0 (q_max None, None), pos 17969, cap-budget 25893, drop C/M 0/0, consumed after 12915, self-pairs asked 0
+  s1 ep10: drawn 5419, cut 0, net 5419, merge 1250 (q_max 1250, budget), pos 5908, cap-budget 12978, drop C/M 0/0, consumed after 19584, self-pairs asked 0
+  s1 ep20: drawn 3625, cut 0, net 3625, merge 1250 (q_max 1250, budget), pos 4594, cap-budget 7559, drop C/M 0/0, consumed after 24459, self-pairs asked 0
+  s1 ep30: drawn 2357, cut 0, net 2357, merge 1250 (q_max 1250, budget), pos 3376, cap-budget 3934, drop C/M 0/0, consumed after 28066, self-pairs asked 0
+  s1 ep40: drawn 964, cut 0, net 964, merge 1250 (q_max 1250, budget), pos 2525, cap-budget 1577, drop C/M 948/0, consumed after 30280, self-pairs asked 0
+  s2 ep 0: drawn 17915, cut 5000, net 12915, merge 0 (q_max None, None), pos 17969, cap-budget 25494, drop C/M 0/0, consumed after 12915, self-pairs asked 0
+  s2 ep10: drawn 5316, cut 0, net 5316, merge 1250 (q_max 1250, budget), pos 5718, cap-budget 12579, drop C/M 0/0, consumed after 19481, self-pairs asked 0
+  s2 ep20: drawn 3535, cut 0, net 3535, merge 1250 (q_max 1250, budget), pos 4380, cap-budget 7263, drop C/M 0/0, consumed after 24266, self-pairs asked 0
+  s2 ep30: drawn 2551, cut 0, net 2551, merge 1250 (q_max 1250, budget), pos 3657, cap-budget 3728, drop C/M 0/0, consumed after 28067, self-pairs asked 0
+  s2 ep40: drawn 704, cut 0, net 704, merge 1250 (q_max 1250, budget), pos 2334, cap-budget 1177, drop C/M 1157/0, consumed after 30021, self-pairs asked 0
+  s3 ep 0: drawn 17915, cut 5000, net 12915, merge 0 (q_max None, None), pos 17969, cap-budget 26054, drop C/M 0/0, consumed after 12915, self-pairs asked 0
+  s3 ep10: drawn 5096, cut 0, net 5096, merge 1250 (q_max 1250, budget), pos 5489, cap-budget 13139, drop C/M 0/0, consumed after 19261, self-pairs asked 0
+  s3 ep20: drawn 3654, cut 0, net 3654, merge 1250 (q_max 1250, budget), pos 4470, cap-budget 8043, drop C/M 0/0, consumed after 24165, self-pairs asked 0
+  s3 ep30: drawn 2072, cut 0, net 2072, merge 1250 (q_max 1250, budget), pos 2957, cap-budget 4389, drop C/M 0/0, consumed after 27487, self-pairs asked 0
+  s3 ep40: drawn 1416, cut 0, net 1416, merge 1250 (q_max 1250, budget), pos 2286, cap-budget 2317, drop C/M 0/0, consumed after 30153, self-pairs asked 0
+  s0: cap first binds at epoch 40
+  s1: cap first binds at epoch 40
+  s2: cap first binds at epoch 40
+  s3: cap never binds
+
+M_FU-fixed merge questions per cycle (asked / same / different, same-rate), per seed; M_FU (E1) for reference
+  MFU_fixed s0: 1250/617/633 (0.494); 1250/878/372 (0.702); 1250/927/323 (0.742); 1250/654/596 (0.523)
+  MFU_fixed s1: 1250/530/720 (0.424); 1250/693/557 (0.554); 1250/959/291 (0.767); 1250/740/510 (0.592)
+  MFU_fixed s2: 1250/602/648 (0.482); 1250/711/539 (0.569); 1250/937/313 (0.750); 1250/659/591 (0.527)
+  MFU_fixed s3: 1250/613/637 (0.490); 1250/1100/150 (0.880); 1250/960/290 (0.768); 1250/649/601 (0.519)
+  M_FU s0: 1250/836/414 (0.669); 1250/754/496 (0.603); 1250/920/330 (0.736); 1250/514/736 (0.411)
+  M_FU s1: 1250/841/409 (0.673); 1250/893/357 (0.714); 1250/918/332 (0.734); 1250/524/726 (0.419)
+  M_FU s2: 1250/870/380 (0.696); 1250/908/342 (0.726); 1250/867/383 (0.694); 1250/510/740 (0.408)
+  M_FU s3: 1250/862/388 (0.690); 1250/881/369 (0.705); 1250/765/485 (0.612); 1250/508/742 (0.406)

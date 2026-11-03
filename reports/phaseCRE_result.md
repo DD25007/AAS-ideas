@@ -27,7 +27,7 @@ Branch `cre-macro-order` (from `cr-candidate-recall` 741cd89). Pre-registration 
 | 3 | 67,358 | 59.63 | 59.61 | −0.03 | 62.74 | 62.55 | −0.19 | 63,436 | 64,024 |
 | **mean ± sd** | | **59.33 ± 0.28** | **58.91 ± 0.69** | **−0.42** | **62.98 ± 0.51** | **62.11 ± 0.63** | **−0.87** | 64,468 | 64,391 |
 
-(C0: macro 56.19 ± 0.25, micro 58.90 ± 0.52.) M_CR2 is below M_FU on all four seeds, by −0.03 to −1.00 pp. Pairs ≤ the C0 cap on every seed for both arms; the largest margin to the cap over cycles is −808 (M_CR2 s2). The final-table micro equals the epoch-49 micro for all 8 runs (asserted); no Traceback in any log.
+(C0: macro 56.19 ± 0.25, micro 58.90 ± 0.52.) M_CR2 is below M_FU on all four seeds, by −0.03 to −1.00 pp. Pairs ≤ the C0 cap on every seed for both arms; the closest approach to the cap over all cycles is 808 pairs below it (M_CR2 s2). The final-table micro equals the epoch-49 micro for all 8 runs (asserted); no Traceback in any log.
 
 ## Per-dataset mAP (%), mean ± sd over 4 seeds (descriptive; no per-dataset test, no multiplicity correction)
 

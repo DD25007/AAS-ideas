@@ -1,7 +1,7 @@
 """Phase V2a, part D (diverse-member matching, stage 1): sample, member schemes, image pairs to match.  CPU only; ground truth is NOT read here (labels are read by d_eval.py).
 States: the K-R ep20 dumps of seeds 0-3.  For each state:
-  candidates = the dump's candidate unit pairs; "answered earlier" = unit pairs of the round-1 questions (E1 log, image pairs mapped to this state's units);
-  rank the not-yet-answered candidates by the frozen M_FU scorer's P at the START of the round (dump score_P0, score_n0 == 0: fitted on the history only);
+  candidates = the dump's candidate unit pairs; "answered" = unit pairs of the round-1 questions (E1 log, image pairs mapped to this state's units) and of the round's own 1,250 questions;
+  rank the not-yet-answered candidates by the frozen M_FU scorer of the round (addendum 2: its final scorer models.pkl, fitted on the history + all 1,250 answers of the round);
   take 2,000 uniformly from ranks 1-2,500 and 1,000 from ranks 2,501-10,000 (numpy default_rng(0), one fresh generator per state, first range first; ties of P broken by candidate index).
 Member schemes per unit (memory bank = the dump's float32 bank, cosine; the unit's medoid from the dump; duplicate-file images [KL.pool()['dup']] are never used as non-medoid members, as in LF1.a):
   M medoid only (= LF0) | N medoid + the 2 non-medoid members nearest to the medoid | U medoid + bridge + far | F medoid + 2 by farthest-point sampling inside the core.
@@ -17,6 +17,7 @@ sys.path.insert(0, V); sys.path.insert(0, os.path.join(V, "tools", "partner_v"))
 import vlib
 from vlib import KL
 from infra.lf_feature import keys_of, SHIFT
+from threadpoolctl import threadpool_limits
 
 E1 = "/bhallukah/dd25007/phaseE1"; OUT = "/bhallukah/dd25007/phaseV2/D"
 SCHEMES = ("M", "N", "U", "F")
@@ -60,10 +61,13 @@ def main():
     for seed in range(4):
         S = KL.KState(seed, 20, with_rerank=False)
         assert abs(float(np.linalg.norm(S.bank[:1000], axis=1).mean()) - 1.0) < 1e-4, "bank not unit-norm"
-        z = S.z; assert int(z["score_n0"]) == 0
-        P0 = z["score_P0"]; pr = S.pairs; unit = S.unit
+        z = S.z
+        with threadpool_limits(limits=1):
+            P0 = S.final_model().scores(S.X, S.sp_pair)                 # addendum 2: the round's final frozen scorer (models.pkl of the run, fitted on the history + all 1,250 answers of the round)
+        pr = S.pairs; unit = S.unit
         q1 = [json.loads(l) for l in open(f"{E1}/runs/M_FU/s{seed}/logs/merge_fuse/questions_epoch10.jsonl")]
         ans = {(min(int(unit[x["img_a"]]), int(unit[x["img_b"]])), max(int(unit[x["img_a"]]), int(unit[x["img_b"]]))) for x in q1 if x["in_pool"]}
+        ans |= {(min(int(a), int(b)), max(int(a), int(b))) for a, b in zip(z["q_unit_a"].tolist(), z["q_unit_b"].tolist())}     # and the pairs asked in this round
         up = np.sort(pr, axis=1); answered = np.array([(int(u), int(v)) in ans for u, v in up.tolist()])
         order = np.lexsort((np.arange(len(P0)), -np.nan_to_num(P0, nan=-1.0))); order = order[~answered[order]]           # best P first, ties by candidate index
         assert not np.isnan(P0[order[:10000]]).any(), "scorer not available for the top ranks"

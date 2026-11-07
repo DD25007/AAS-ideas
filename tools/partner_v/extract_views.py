@@ -27,13 +27,22 @@ class DS(torch.utils.data.Dataset):
 
 def build(view):
     """-> (module in eval mode returning L2-normalised features, transform, description)"""
-    if view == "dino":
+    if view in ("dino", "dinos", "dinob"):
         from transformers import AutoModel
-        m = AutoModel.from_pretrained("facebook/dinov2-large", local_files_only=True).eval()
+        rid = {"dino": "facebook/dinov2-large", "dinos": "facebook/dinov2-small", "dinob": "facebook/dinov2-base"}[view]
+        m = AutoModel.from_pretrained(rid, local_files_only=True).eval()
         class W(torch.nn.Module):
             def __init__(s, m): super().__init__(); s.m = m
             def forward(s, x): return F.normalize(s.m(pixel_values=x).pooler_output.float(), dim=1)
-        return W(m), TT.Compose([TT.Resize((224, 224)), TT.ToTensor(), TT.Normalize(**NORM)]), "facebook/dinov2-large CLS pooler_output, 224x224 bilinear"
+        return W(m), TT.Compose([TT.Resize((224, 224)), TT.ToTensor(), TT.Normalize(**NORM)]), rid + " CLS pooler_output, 224x224 bilinear"
+    if view == "in224":      # measurement / consistency run for the idea-2 cache `in.npy`: torchvision resnet50 IMAGENET1K_V1 @224 (bicubic via the repo's test transform), GAP 2048-d, L2
+        import torchvision
+        import spcl.utils.data.transforms as T
+        net = torchvision.models.resnet50(weights="IMAGENET1K_V1"); net.fc = torch.nn.Identity(); net.eval()
+        class W(torch.nn.Module):
+            def __init__(s, m): super().__init__(); s.m = m
+            def forward(s, x): return F.normalize(s.m(x).float(), dim=1)
+        return W(net), TT.Compose([T.Resize((224, 224), interpolation=3), TT.ToTensor(), TT.Normalize(**NORM)]), "torchvision resnet50 IMAGENET1K_V1 @224 bicubic, GAP 2048-d, L2 (idea-2 `in` definition)"
     if view in ("a", "a2"):
         from spcl.models import resnet as R
         import spcl.utils.data.transforms as T

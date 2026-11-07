@@ -25,12 +25,12 @@ def sh(cmd): return subprocess.run(cmd, capture_output=True, text=True).stdout
 
 def jobs():
     J = {}
-    for i in range(3): J[f"D{i}"] = dict(kind="Dm", seed=i, need=NEED_MATCH, tree=TREE_R, cmd=["bash", "tools/partner_v2/run_dmatch.sh", str(i)], done=f"{PV2}/D/jobs/shard{i}/run.done", deps=[])
-    for s in range(4): J[f"PRE{s}"] = dict(kind="pre", seed=s, need=NEED_TRAIN, tree=TREE_R, cmd=["bash", "tools/partner_v2/run_job.sh", "pre", str(s)], done=RUN("pre", s) + "/run.done", deps=[])
-    for s in range(4): J[f"B{s}"] = dict(kind="B", seed=s, need=NEED_TRAIN, tree=TREE_B, cmd=["bash", "tools/partner_v2/run_job.sh", "B", str(s)], done=RUN("B", s) + "/run.done", deps=[])
-    for s in range(4): J[f"GPRE{s}"] = dict(kind="gpre", seed=s, need=NEED_TRAIN, tree=TREE_R, cmd=["bash", "tools/partner_v2/run_job.sh", "gpre", str(s)], done=RUN("gpre", s) + "/run.done", deps=[f"PRE{s}"])
+    for i in range(3): J[f"D{i}"] = dict(kind="Dm", seed=i, need=NEED_MATCH, tree=TREE_R, cmd=["bash", f"{TREE_R}/tools/partner_v2/run_dmatch.sh", str(i)], done=f"{PV2}/D/jobs/shard{i}/run.done", deps=[])
+    for s in range(4): J[f"PRE{s}"] = dict(kind="pre", seed=s, need=NEED_TRAIN, tree=TREE_R, cmd=["bash", f"{TREE_R}/tools/partner_v2/run_job.sh", "pre", str(s)], done=RUN("pre", s) + "/run.done", deps=[])
+    for s in range(4): J[f"B{s}"] = dict(kind="B", seed=s, need=NEED_TRAIN, tree=TREE_B, cmd=["bash", f"{TREE_R}/tools/partner_v2/run_job.sh", "B", str(s)], done=RUN("B", s) + "/run.done", deps=[])
+    for s in range(4): J[f"GPRE{s}"] = dict(kind="gpre", seed=s, need=NEED_TRAIN, tree=TREE_R, cmd=["bash", f"{TREE_R}/tools/partner_v2/run_job.sh", "gpre", str(s)], done=RUN("gpre", s) + "/run.done", deps=[f"PRE{s}"])
     for s in range(4):
-        for k in ("S", "Bv"): J[f"{k}{s}"] = dict(kind=k, seed=s, need=NEED_TRAIN, tree=TREE_R, cmd=["bash", "tools/partner_v2/run_job.sh", k, str(s)], done=RUN(k, s) + "/run.done", deps=[f"GPRE{s}", f"GATE{s}"])
+        for k in ("S", "Bv"): J[f"{k}{s}"] = dict(kind=k, seed=s, need=NEED_TRAIN, tree=TREE_R, cmd=["bash", f"{TREE_R}/tools/partner_v2/run_job.sh", k, str(s)], done=RUN(k, s) + "/run.done", deps=[f"GPRE{s}", f"GATE{s}"])
     return J
 
 

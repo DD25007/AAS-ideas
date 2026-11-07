@@ -35,10 +35,25 @@ def ransac_inliers(kp0, kp1, mt, sz0, sz1):
     return int(mask.ravel().astype(bool).sum())
 
 
+def start_smi_watch():
+    """sample this process's nvidia-smi footprint every 5 s in a thread; returns a function giving the peak (MiB)"""
+    import threading, subprocess
+    pk = [0]; stop = threading.Event()
+    def w():
+        while not stop.is_set():
+            o = subprocess.run(["nvidia-smi", "--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"], capture_output=True, text=True).stdout
+            for l in o.splitlines():
+                p, m = [x.strip() for x in l.split(",")]
+                if int(p) == os.getpid(): pk[0] = max(pk[0], int(m))
+            stop.wait(5)
+    threading.Thread(target=w, daemon=True).start()
+    return lambda: pk[0]
+
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--pairs", required=True); ap.add_argument("--cache", required=True); ap.add_argument("--shard", type=int, default=0); ap.add_argument("--nshard", type=int, default=1)
     ap.add_argument("--chunk", type=int, default=2000); ap.add_argument("--verify-lf0", type=int, default=0); ap.add_argument("--out", default=None); a = ap.parse_args()
-    dev = "cuda"; from lightglue import LightGlue; from lightglue.utils import rbd
+    smi_peak = start_smi_watch(); dev = "cuda"; from lightglue import LightGlue; from lightglue.utils import rbd
     ip = np.load(a.pairs).astype(np.int64)
     if a.nshard > 1: ip = ip[a.shard::a.nshard]
     store = Store(H5, dev); log("h5 in RAM", store.kp.shape, "pairs", len(ip))
@@ -56,7 +71,7 @@ def main():
         for k, s in enumerate(sel): nm[k], ni[k] = one(*z["img_pairs"][s])
         r = dict(n=len(sel), matches_equal=int((nm == z["n_matches"][sel]).sum()), inliers_equal=int((ni == z["n_inliers"][sel]).sum()), max_abs_diff_matches=int(np.abs(nm - z["n_matches"][sel]).max()),
                  max_abs_diff_inliers=int(np.abs(ni - z["n_inliers"][sel]).max()), pairs_per_s=len(sel) / (time.time() - t), gpu=torch.cuda.get_device_name(0),
-                 peak_alloc_gib=torch.cuda.max_memory_allocated() / 2**30)
+                 peak_alloc_gib=torch.cuda.max_memory_allocated() / 2**30, peak_reserved_gib=torch.cuda.max_memory_reserved() / 2**30, nvidia_smi_peak_mib=smi_peak())
         import json; json.dump(r, open(a.out or a.cache + "/verify_lf0.json", "w"), indent=1); log(r); return
     done = set()
     import glob
@@ -70,7 +85,8 @@ def main():
         fn = os.path.join(a.cache, f"chunk_{os.getpid()}_{int(time.time())}_{c0 // a.chunk:05d}.npz")
         np.savez(fn + ".tmp.npz", key=keys[idx], n_matches=nm, n_inliers=ni); os.replace(fn + ".tmp.npz", fn); n += len(idx)
         log(f"{n}/{len(todo)} done, {n / (time.time() - t):.2f} pairs/s")
-    log("finished", n, "pairs", "peak GPU alloc GiB", torch.cuda.max_memory_allocated() / 2**30)
+    import json; r = dict(pairs=n, seconds=time.time() - t, pairs_per_s=n / max(time.time() - t, 1e-9), peak_alloc_gib=torch.cuda.max_memory_allocated() / 2**30, nvidia_smi_peak_mib=smi_peak(), gpu=torch.cuda.get_device_name(0), shard=a.shard, nshard=a.nshard)
+    json.dump(r, open(os.path.join(a.cache, f"done_{os.getpid()}.json"), "w")); log("finished", r)
 
 
 if __name__ == "__main__":

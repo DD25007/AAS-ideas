@@ -9,6 +9,7 @@
 source /bhallukah/dd25007/phaseV/env.sh
 cd "$(dirname "$0")/../.."
 . tools/partner_cre/cards.sh
+until [ -f $PV/views/EXTRACT_DONE ]; do sleep 30; done      # the extraction job holds a card between views; picking before it ends could double-book that card
 G=$PV/gates; L=$PV/logs; mkdir -p $G $L $PV/lf_cache $PV/lf_shards $PV/lf_verify
 LOG=$L/pipeline_b.log; say() { echo "$(date -Iseconds) $*" >> $LOG; }
 stop() { say "STOPPED: $*"; echo "$*" > $PV/STOPPED_B; exit 1; }

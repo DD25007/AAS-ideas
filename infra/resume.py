@@ -99,8 +99,11 @@ def maybe_load(args, model, memory, optimizer, lr_scheduler, sampler):
     state = torch.load(path, map_location="cpu", weights_only=False)
     if state.get("format") != "aas-ideas/resume/v1":
         raise RuntimeError(f"{path}: not a resume file written by infra/resume.py")
+    # --merge-dino-cache (Phase V2a): the second view may differ from the one the file was written with only while no merge cycle has run (the file's epoch is before the first merge epoch,
+    # al_offset + eval_step): nothing in such a file depends on it.  Every later file must match.
+    pre_merge = int(state["epoch"]) < int(args.al_offset) + int(args.eval_step)
     mismatch = {k: (v, getattr(args, k, None)) for k, v in state["args"].items()
-                if k != "merge_lf_on" and getattr(args, k, None) != v}
+                if k != "merge_lf_on" and getattr(args, k, None) != v and not (k == "merge_dino_cache" and pre_merge)}
     # --merge-lf (Phase V1): a file without the key was written with the flag off.  Off -> on is allowed while no merge cycle >= 2 has run; on -> off never
     saved_lf = bool(state["args"].get("merge_lf_on", False)); want_lf = bool(getattr(args, "merge_lf", None))
     if saved_lf and not want_lf:

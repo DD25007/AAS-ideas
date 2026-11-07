@@ -13,15 +13,25 @@ until [ -f $PV/views/EXTRACT_DONE ]; do sleep 30; done      # the extraction job
 G=$PV/gates; L=$PV/logs; mkdir -p $G $L $PV/lf_cache $PV/lf_shards $PV/lf_verify
 LOG=$L/pipeline_b.log; say() { echo "$(date -Iseconds) $*" >> $LOG; }
 stop() { say "STOPPED: $*"; echo "$*" > $PV/STOPPED_B; exit 1; }
+# claimed cards: a card is claimed from the moment run_job picks it until its job exits (a job shows up in nvidia-smi only after its start-up, which is when the first double booking happened)
+mkdir -p $L/claims
+pick_unclaimed() {   # $1 = NEED_MIB -> lowest card with enough free memory, no AAS-ideas* process on it, and no live claim
+  local g mine pid; mine=$(repo_cards)
+  for g in 0 1 2 3 4 5 6 7; do
+    echo "$mine" | grep -qx "$g" && continue
+    pid=$(cat $L/claims/$g 2>/dev/null); [ -n "$pid" ] && kill -0 $pid 2>/dev/null && continue
+    [ "$(nvidia-smi --id=$g --query-gpu=memory.free --format=csv,noheader,nounits)" -ge "$1" ] && { echo $g; return; }
+  done
+}
 # run_job NEED MAXTRY NAME cmd...   ("@GPU@" in cmd is replaced by the picked card).  Picks a card under a lock, starts the job there, waits 100 s so nvidia-smi shows it before the next pick.
 run_job() {
   local need=$1 maxtry=$2 name=$3; shift 3; local try=0 g pid args a ex
   while [ $try -lt $maxtry ]; do
     exec 9>$L/pick.lock; flock 9
-    while :; do g=$(NEED_MIB=$need pick_card); [ -n "$g" ] && break; sleep 60; done
+    while :; do g=$(pick_unclaimed $need); [ -n "$g" ] && break; sleep 60; done
     say "$name try $try -> card $g (free $(nvidia-smi --id=$g --query-gpu=memory.free --format=csv,noheader,nounits) MiB, need $need)"
     args=(); for a in "$@"; do args+=("${a//@GPU@/$g}"); done
-    CUDA_VISIBLE_DEVICES=$g "${args[@]}" > $L/job_${name}_try$try.log 2>&1 & pid=$!
+    CUDA_VISIBLE_DEVICES=$g "${args[@]}" > $L/job_${name}_try$try.log 2>&1 & pid=$!; echo $pid > $L/claims/$g
     sleep 100; flock -u 9; exec 9>&-
     wait $pid; ex=$?; say "$name try $try exit $ex"
     [ $ex -eq 0 ] && return 0

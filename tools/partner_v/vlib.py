@@ -1,4 +1,4 @@
-"""Phase V1 part A library (CPU only): the K harness with the second view swapped.  Imports `infra` from THIS worktree first, then the K harness (tools/partner_k/klib.py, unchanged).
+"""Phase V1 part A library (addendum 1 views: a = idea-2 ImageNet R50 V1 @224, b = osnet_x1_0, d/e = DINOv2-S/B, f = MiewID-msv3 @440 [not label-free]) (CPU only): the K harness with the second view swapped.  Imports `infra` from THIS worktree first, then the K harness (tools/partner_k/klib.py, unchanged).
 Ground truth is used only to answer questions (inside Questioner) and in the metrics.  View arms: 'dino' (upper control), 'a', 'a2', 'b', 'c' (no second view = lower control)."""
 import sys, os, json, collections
 V = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -13,7 +13,9 @@ from threadpoolctl import threadpool_limits
 
 PV = "/bhallukah/dd25007/phaseV"
 E1 = "/bhallukah/dd25007/phaseE1"
-VIEWS = ("dino", "a", "a2", "b", "c")
+VIEWS = ("dino", "a", "b", "d", "e", "f", "c")
+I2 = "/bhallukah/dd25007/HITL-ReID-idea2-outputs/b10/views"
+FILES = {"a": I2 + "/in.npy", "f": I2 + "/m3.npy", "b": PV + "/views/b.npy", "d": PV + "/views/dinos.npy", "e": PV + "/views/dinob.npy"}
 STATES = KL.STATES
 
 
@@ -21,7 +23,11 @@ def load_view(name):
     """-> (N, d) float32 features in the pool order, or None for 'c'.  'dino' = the D3 cache that the runs used (KL.pool()['dino'])."""
     if name == "c": return None
     if name == "dino": return KL.pool()["dino"]
-    x = np.load(f"{PV}/views/{name}.npy"); assert x.shape[0] == KL.pool()["N"] and x.dtype == np.float32; return x
+    import hashlib
+    fn = FILES[name]; x = np.load(fn); assert x.shape[0] == KL.pool()["N"] and x.dtype == np.float32
+    if name in ("a", "f"):                                       # idea-2 caches: sha256 of the sidecar checked at every load (row order was verified once, verify_views.py)
+        assert hashlib.sha256(open(fn, "rb").read()).hexdigest() == json.load(open(fn + ".json"))["npy_sha256"]
+    return x
 
 
 def units_of(labels, ds):

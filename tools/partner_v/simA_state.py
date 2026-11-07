@@ -6,8 +6,9 @@ import vlib as W
 from vlib import KL, np
 s, e = int(sys.argv[1]), int(sys.argv[2]); out = f"{W.PV}/simA"; os.makedirs(out, exist_ok=True)
 t0 = time.time(); S = KL.KState(s, e, with_rerank=True); res = dict(seed=s, epoch=e, arms={}, checks={}); base = S.metrics(np.arange(S.U)); ml_cache = {}
-views = {v: W.load_view(v) for v in W.VIEWS}
-for v in W.VIEWS:
+VS = sys.argv[3].split(",") if len(sys.argv) > 3 else list(W.VIEWS); out = out if len(sys.argv) <= 3 else out + "_test"; os.makedirs(out, exist_ok=True)
+views = {v: W.load_view(v) for v in VS}
+for v in VS:
     inp = W.arm_inputs(S, v, views[v], ml_cache); t1 = time.time()
     if v == "dino":
         res["checks"]["cand_pairs_equal_dump"] = bool(np.array_equal(inp["pairs"], S.pairs)); res["checks"]["cand_X_equal_dump"] = bool(inp["X"].tobytes() == S.X.tobytes())

@@ -67,6 +67,8 @@ def check_args(args, parser):
         parser.error("--merge-order macro_norm needs --merge-queries fuse_u|fuse_sel")
     if getattr(args, "merge_order", "p") != "p" and getattr(args, "merge_routing", "off") != "off":
         parser.error("--merge-order macro_norm is not defined together with --merge-routing")
+    if getattr(args, "merge_lf", None) and (args.merge_queries not in ("fuse_u", "fuse_sel") or getattr(args, "merge_routing", "off") != "off" or getattr(args, "merge_order", "p") != "p"):
+        parser.error("--merge-lf needs --merge-queries fuse_u|fuse_sel and is defined only with --merge-order p and --merge-routing off")
     if getattr(args, "merge_routing", "off") not in ("off", "yield"):
         parser.error("--merge-routing must be off|yield")
     if getattr(args, "merge_routing", "off") == "yield" and (args.merge_queries not in ("fuse_u", "fuse_sel") or args.human_pair_cap is None):

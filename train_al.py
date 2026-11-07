@@ -1160,6 +1160,7 @@ if __name__ == "__main__":
     )
     parser.add_argument("--merge-routing", type=str, default="off", help="off | yield: number of merge questions per cycle by yield (infra/merge_fuse.py; needs fuse_u|fuse_sel and --human-pair-cap)")
     parser.add_argument("--merge-order", type=str, default="p", help="p | macro_norm (Phase CR-E; needs a fuse mode): from merge cycle 2 on, ask the candidate pair with the largest P*|comp(A)|*|comp(B)|/M_d next (infra/merge_fuse.py)")
+    parser.add_argument("--merge-lf", type=str, default=None, metavar="DIR", help="fuse modes (Phase V1; default off): 8th scorer feature log1p(RANSAC inliers) of the units' medoid image pair (LF0 matcher); DIR = image-pair cache (infra/lf_feature.py)")
     parser.add_argument("--merge-species-cache", type=str, default=_mfuse.SPECIES_DEFAULT, help="fuse modes: .npy of the species of every pool image, with a <file>.json sidecar")
     parser.add_argument("--dump-merge-state", type=str, default=None, metavar="DIR", help="fuse modes: write one full dump (float32 bank, rerank matrix, DBSCAN/FINCH/pre-NP3/post-NP3 labels, ML/CL before and after, candidates and features, scorer P, questions, RNG) per merge cycle to DIR (infra/merge_dump.py)")
     parser.add_argument("--merge-state-dir", type=str, default=None, help="fuse modes: where each merge cycle saves its pre-merge labels, memory bank (float16) and fitted models")

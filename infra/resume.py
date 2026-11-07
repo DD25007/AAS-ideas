@@ -45,6 +45,8 @@ def _saved_args(args):
     d = {k: getattr(args, k, None) for k in KEY_ARGS}
     if getattr(args, "merge_order", "p") != "p":
         d["merge_order"] = args.merge_order
+    if getattr(args, "merge_lf", None):                      # Phase V1: recorded only when the flag is on
+        d["merge_lf_on"] = True
     return d
 
 
@@ -98,7 +100,13 @@ def maybe_load(args, model, memory, optimizer, lr_scheduler, sampler):
     if state.get("format") != "aas-ideas/resume/v1":
         raise RuntimeError(f"{path}: not a resume file written by infra/resume.py")
     mismatch = {k: (v, getattr(args, k, None)) for k, v in state["args"].items()
-                if getattr(args, k, None) != v}
+                if k != "merge_lf_on" and getattr(args, k, None) != v}
+    # --merge-lf (Phase V1): a file without the key was written with the flag off.  Off -> on is allowed while no merge cycle >= 2 has run; on -> off never
+    saved_lf = bool(state["args"].get("merge_lf_on", False)); want_lf = bool(getattr(args, "merge_lf", None))
+    if saved_lf and not want_lf:
+        mismatch["merge_lf"] = (True, False)
+    elif want_lf and not saved_lf and int(state["epoch"]) >= int(args.al_offset) + 2 * int(args.eval_step):
+        mismatch["merge_lf"] = (False, True)
     # --merge-order (CR-E): a file without the key was written with `p`.  Switching `p` -> macro_norm is allowed only while no merge cycle >= 2 has run (the order acts from cycle 2 on)
     saved_order = state["args"].get("merge_order", "p"); want_order = getattr(args, "merge_order", "p")
     if saved_order != want_order and "merge_order" in state["args"]:

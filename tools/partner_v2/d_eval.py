@@ -33,7 +33,7 @@ def folds_of(rows, nfold=5):
     for i in order:
         f = min(range(nfold), key=lambda k: (load[k], k)); load[f] += intra[i]
         for u in comms[i]: ufold[u] = f
-    return ufold, dict(n_communities=len(comms), intra_pairs_per_fold=load)
+    return ufold, dict(n_communities=len(comms), intra_pairs_per_fold=load, _cid={int(u): int(c) for u, c in cid.items()})
 
 
 def feats(inl):
@@ -60,7 +60,7 @@ def main():
                 if u not in maj: maj[u] = plurality(gt, S.g["members"][u])
         y = np.array([int(maj[r["u"]] == maj[r["v"]]) for r in R]); ds = np.array([r["ds"] for r in R])
         F = {sch: np.array([feats([lut[int(a) << 32 | int(b)] for a, b in r["pairs"][sch]]) for r in R]) for sch in SCHEMES}
-        ufold, finfo = folds_of(R); fu = np.array([ufold[r["u"]] for r in R]); fv = np.array([ufold[r["v"]] for r in R]); tested = fu == fv
+        ufold, finfo = folds_of(R); cidmap = finfo.pop("_cid"); fu = np.array([ufold[r["u"]] for r in R]); fv = np.array([ufold[r["v"]] for r in R]); tested = fu == fv
         sp_list = sorted(set(sp.tolist()) | set(S.hist.sp.tolist())); finfo["tested_pairs"] = int(tested.sum()); finfo["tested_frac"] = round(float(tested.mean()), 4)
         sc = {}
         for m in MODELS:
@@ -78,6 +78,7 @@ def main():
             yt, st_ = y[tested], sc[m][tested]; o = np.argsort(-st_, kind="stable")[:top]
             st["metrics"][m] = dict(AP=float(average_precision_score(yt, st_)), AUC=float(roc_auc_score(yt, st_)), same_in_top40=int(yt[o].sum()), top40_n=top)
         st["tested_mask"] = tested.tolist()
+        np.savez(f"{OUT}/oof_s{seed}.npz", y=y, tested=tested, ds=ds, cid=np.array([cidmap[r["u"]] for r in R]), **{f"sc_{m}": sc[m] for m in MODELS})
         res["states"][seed] = st
         for m in MODELS: per_model_scores[m].append(sc[m][tested])
         all_y.append(y[tested]); all_ds.append(ds[tested]); all_state.append(np.full(int(tested.sum()), seed))

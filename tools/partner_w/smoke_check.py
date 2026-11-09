@@ -4,7 +4,9 @@ D = "/bhallukah/dd25007/phaseW/gates/smoke"; chk = {}
 A = open(f"{D}/attempt_A.log", errors="replace").read(); B = open(f"{D}/attempt_B.log", errors="replace").read()
 st = open(f"{D}/status.txt").read()
 chk["exit_codes"] = "A exit 0" in st and "B exit 0" in st
-chk["no_traceback"] = "Traceback" not in A and "Traceback" not in B
+benign = lambda t: len(re.findall(r"OSError: \[Errno (?:16|39)\] [^\n]*(?:\.nfs|pymp-)", t))      # the known harmless NFS temp-dir cleanup tracebacks of multiprocessing at start / exit (V2a report)
+chk["no_traceback"] = A.count("Traceback") == benign(A) and B.count("Traceback") == benign(B)
+chk["benign_tracebacks_ignored"] = [A.count("Traceback"), B.count("Traceback")]
 mq = [json.loads(m) for m in re.findall(r"\[merge-queries\] (\{.*\})", A + B)]
 chk["merge_rounds_epochs"] = [m["epoch"] for m in mq] == [0, 1, 2, 3, 4]
 chk["asked_equals_q_list"] = [m["asked"] for m in mq] == [100, 100, 90, 90, 80]

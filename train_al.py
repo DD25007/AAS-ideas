@@ -418,6 +418,8 @@ def main_worker(args):
         start_epoch, best_mAP, indep_thres, ml_pairs, cl_pairs = _resume.maybe_load(
             args, model, memory, optimizer, lr_scheduler, sampler
         )
+        if args.merge_epochs and sampler is not None and start_epoch > 0:  # [merge-budget] merge rounds between AL cycles need the sampler's own lists (maybe_load returns copies)
+            ml_pairs, cl_pairs = sampler.ml_pairs, sampler.cl_pairs
 
         for epoch in range(start_epoch, args.epochs):
             _save.set_epoch(epoch)
@@ -784,7 +786,10 @@ def main_worker(args):
                         _mstats["by_dataset"] = {sorted(set(_pair_ds))[int(k)]: v for k, v in _mstats.pop("by_dataset_index").items()}
                         _mstats["epoch"] = int(epoch)
                         print("[merge-queries]", json.dumps(_mstats), flush=True)
-                        _merge.update_record(record, epoch, sampler, ml_pairs, cl_pairs, _mstats, _cap_log)
+                        if args.merge_epochs and not (epoch >= args.al_offset and (epoch - args.al_offset) % args.eval_step == 0):
+                            _merge.update_record_off_cycle(record, epoch, ml_pairs, cl_pairs, _mstats)  # [merge-budget] a merge round at an epoch without an AL cycle
+                        else:
+                            _merge.update_record(record, epoch, sampler, ml_pairs, cl_pairs, _mstats, _cap_log)
                         if _dump.on():
                             _dump.put("post_np3_after", pseudo_labels.cpu().numpy().astype(np.int32)); _dump.rng("after")
                             _dump.finish(args, epoch, (int(epoch) - int(args.al_offset)) // int(args.eval_step), ml_pairs, cl_pairs)
@@ -1169,6 +1174,11 @@ if __name__ == "__main__":
     parser.add_argument("--merge-q-per-cycle", type=int, default=1250, help="merge questions per merge cycle")
     parser.add_argument("--merge-cycles", type=str, default="1,2,3,4",
                         help="AL cycle indices (epoch = al_offset + k * eval_step) that get merge questions")
+    # [merge-budget] Phase W flags (all default None = off: the M_FU launch path is unchanged; need --merge-queries fuse_u|fuse_sel, order p, no routing, no LF)
+    parser.add_argument("--merge-epochs", type=str, default=None, help="comma list of epochs of the merge rounds (may lie between AL cycles); default None = the AL cycles of --merge-cycles")
+    parser.add_argument("--merge-q-list", type=str, default=None, help="comma list: merge questions of each round, in the order of the sorted merge epochs; default None = --merge-q-per-cycle each")
+    parser.add_argument("--merge-warmup", type=int, default=None, help="answers asked in R_DINO order before the first scorer fit (default None = 1250)")
+    parser.add_argument("--merge-refit", type=int, default=None, help="scorer refit every this many answers (default None = 250)")
     parser.add_argument("--consam-cycle0-cut", type=int, default=0,
                         help="drop the last K pairs ConSam produced in its first cycle, in its production order")
     parser.add_argument("--human-pair-cap", type=int, default=None,

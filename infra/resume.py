@@ -47,6 +47,9 @@ def _saved_args(args):
         d["merge_order"] = args.merge_order
     if getattr(args, "merge_lf", None):                      # Phase V1: recorded only when the flag is on
         d["merge_lf_on"] = True
+    for k in ("merge_epochs", "merge_q_list", "merge_warmup", "merge_refit"):   # Phase W: recorded only when given (the resume files of every other run keep their old content)
+        if getattr(args, k, None) not in (None, ""):
+            d[k] = getattr(args, k)
     return d
 
 

@@ -272,13 +272,14 @@ def routing_budget(cap, consumed, k):
     return max(0, (int(cap) - int(consumed) - R_RES[int(k)]) // (N_CYCLES - int(k)))
 
 
-def _ask_fuse(labels, feats, ml_pairs, cl_pairs, gt, ds, ds_names, species_img, rerank, dino, history, q_max, selection="full", route=None, forced_answers=None, k_nn=20, cycle=0, dump=None, merge_order="p", lf=None):
+def _ask_fuse(labels, feats, ml_pairs, cl_pairs, gt, ds, ds_names, species_img, rerank, dino, history, q_max, selection="full", route=None, forced_answers=None, k_nn=20, cycle=0, dump=None, merge_order="p", lf=None, first_n=None, every=None):
     """-> dict(answers [(a, b, same)], stats, qlog, history (extended by this cycle's answers), model (final fit on history + this cycle), fits (every refit), routing).
     labels (N,) int, feats (N, D) float32 memory bank, gt (N,) int, ds (N,) int dataset index, ds_names list, species_img (N,) str, rerank (N, N) float32 numpy,
     dino (N, 1024) float32, history: History of earlier cycles.  q_max = number of questions (M_FU) or B_k (routing).
     route = None or dict(s_k=<share of same among ConSam's answers this cycle>): batches of 250, stop when the last batch's same-rate < s_k.
     merge_order 'p' (default) | 'macro_norm' (acts when cycle >= MACRO_FIRST_CYCLE and the scorer is in use; see the module docstring).  Ground truth only in the answer step."""
     assert merge_order in ORDERS
+    FN = FIRST_N if first_n is None else int(first_n); EV = EVERY if every is None else int(every)      # Phase W: --merge-warmup / --merge-refit (defaults = E1)
     g = MO.unit_geometry(labels, feats, ds)
     U, members, udom, medoid = g["U"], g["members"], g["udom"], g["medoid"]
     usp = unit_species(members, species_img)
@@ -366,7 +367,7 @@ def _ask_fuse(labels, feats, ml_pairs, cl_pairs, gt, ds, ds_names, species_img, 
             if (A, B) not in key2i:
                 yield A, B
 
-    if len(history) >= FIRST_N:
+    if len(history) >= FN:
         replan()
     tail_it = None
     while len(answers) < q_max:
@@ -394,7 +395,7 @@ def _ask_fuse(labels, feats, ml_pairs, cl_pairs, gt, ds, ds_names, species_img, 
         n0 = len(answers)
         scorer = "R_DINO" if state["phase"] == "static" else model.kind.get(usp[A], "pooled")
         p = float(scores_last[pi]) if (state["phase"] == "fuse" and pi is not None and not np.isnan(scores_last[pi])) else None
-        qlog.append(dict(cycle=int(cycle), batch=n0 // EVERY, n=n0, unit_a=int(A), unit_b=int(B), img_a=a, img_b=b, dataset=ds_names[int(udom[A])], species=str(usp[A]),
+        qlog.append(dict(cycle=int(cycle), batch=n0 // EV, n=n0, unit_a=int(A), unit_b=int(B), img_a=a, img_b=b, dataset=ds_names[int(udom[A])], species=str(usp[A]),
                          scorer=scorer, p_same=p, answer=bool(same), in_pool=pi is not None))
         if pm is not None:
             qlog[-1]["merge_order"] = "macro_norm"; qlog[-1]["eff"] = float(mn["eff"][pm])
@@ -402,17 +403,17 @@ def _ask_fuse(labels, feats, ml_pairs, cl_pairs, gt, ds, ds_names, species_img, 
         if pi is not None:
             asked_pool[pi] = True; cur_ids.append(pi); cur_y.append(int(same)); cur_sp.append(sp_pair[pi])
         n = len(answers)
-        if n % EVERY == 0:                                      # batch boundary
-            rate = sum(1 for x in answers[-EVERY:] if x[2]) / EVERY
+        if n % EV == 0:                                         # batch boundary
+            rate = sum(1 for x in answers[-EV:] if x[2]) / EV
             batch_rates.append(round(rate, 4))
             if n < q_max:
                 if route is not None and rate < route["s_k"]:
                     stop = "yield"; break
-                if len(history) + n >= FIRST_N:
+                if len(history) + n >= FN:
                     replan()
     else:
         stop = "budget"
-    partial = len(answers) % EVERY
+    partial = len(answers) % EV
     # end of cycle: scorer fitted on everything received so far (diagnostic; also what the next cycle starts from)
     if len(history) + len(answers) > 0 and (len(set(cur_y)) > 1 or len(set(history.y.tolist())) > 1):
         fit_now()
@@ -458,7 +459,7 @@ def cycle_step(args, epoch, labels, feats, ml_pairs, cl_pairs, gt, ds, ds_names,
     the routing log, the extended history and (with --merge-state-dir) the pre-merge labels, the memory bank (float16) and the fitted models.  -> (answers, stats)"""
     import os
     import torch
-    k = (int(epoch) - int(args.al_offset)) // int(args.eval_step)
+    k = MO.merge_cycle_index(args, epoch)                    # = (epoch - al_offset) // eval_step unless --merge-epochs (Phase W)
     sel = "sel" if args.merge_queries == "fuse_sel" else "full"
     logd = os.path.join(args.logs_dir, "merge_fuse"); os.makedirs(logd, exist_ok=True)
     prev = sorted(e for e in MO.merge_epochs(args) if e < epoch)
@@ -484,12 +485,12 @@ def cycle_step(args, epoch, labels, feats, ml_pairs, cl_pairs, gt, ds, ds_names,
         route = dict(k=k, cap=int(args.human_pair_cap), consumed_before=consumed, R_k=R_RES[k], B_k=B, s_k=(d_ml / (d_ml + d_cl)) if (d_ml + d_cl) else 0.0, consam_ml=d_ml, consam_cl=d_cl)
         q_max = B
     else:
-        q_max = int(args.merge_q_per_cycle)
+        q_max = MO.merge_q(args, epoch)                      # = --merge-q-per-cycle unless --merge-q-list (Phase W)
     rr = rerank.cpu().numpy() if hasattr(rerank, "cpu") else rerank
     from infra import merge_dump as _MD
     dump = {} if _MD.on() else None
     out = ask_fuse(labels, feats, ml_pairs, cl_pairs, gt, ds, ds_names, species_img, rr, dino, hist, q_max, selection=sel, route=route, k_nn=20, cycle=k, dump=dump,
-                    merge_order=getattr(args, "merge_order", "p"), lf=lf)
+                    merge_order=getattr(args, "merge_order", "p"), lf=lf, first_n=getattr(args, "merge_warmup", None), every=getattr(args, "merge_refit", None))
     st, a = out["stats"], out["answers"]
     assert len(a) <= q_max, "more merge questions than the cycle's budget"
     if args.human_pair_cap is not None:

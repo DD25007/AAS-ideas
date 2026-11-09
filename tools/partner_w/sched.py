@@ -15,7 +15,8 @@ ARM_TREE_FILE = f"{PW}/sched/ARM_TREE"; SMOKE_PASS = f"{PW}/gates/smoke/SMOKE_PA
 NEED_TRAIN = 33058
 PY = "/storage/dd25007/conda_envs/hitl/bin/python"
 ARMS = ("E", "Q15", "Q30")
-RUN = lambda a, s: f"{PW}/runs/{'GOFF' if a == 'goff' else a}/s{s}"
+TREE_DEV = "/storage/dd25007/AAS-ideas-w"            # the development tree: the smoke test runs here
+RUN = lambda a, s: f"{PW}/gates/smoke" if a == "smoke" else f"{PW}/runs/{'GOFF' if a == 'goff' else a}/s{s}"
 
 
 def now(): return datetime.datetime.now().isoformat(timespec="seconds")
@@ -27,17 +28,17 @@ def arm_tree(): return open(ARM_TREE_FILE).read().strip() if os.path.exists(ARM_
 
 
 def jobs():
-    J = {"GOFF0": dict(arm="goff", seed=0, tree=lambda: TREE_G, deps=[])}
+    J = {"GOFF0": dict(arm="goff", seed=0, tree=lambda: TREE_G, deps=[]), "SMOKE0": dict(arm="smoke", seed=0, tree=lambda: TREE_DEV, deps=[])}
     for s in range(4):
         for a in ARMS: J[f"{a}_s{s}"] = dict(arm=a, seed=s, tree=arm_tree, deps=["GATE", "SMOKE"])
     return J
 
 
-ORDER = ["GOFF0"] + [f"{a}_s{s}" for s in range(4) for a in ARMS]
+ORDER = ["GOFF0", "SMOKE0"] + [f"{a}_s{s}" for s in range(4) for a in ARMS]
 
 
 def status_done(n, j): p = RUN(j["arm"], j["seed"]) + "/run.done"; return os.path.exists(p) and open(p).read().strip() == "FINISHED"
-def status_failed(n, j): p = RUN(j["arm"], j["seed"]) + "/run.done"; return os.path.exists(p) and open(p).read().strip() in ("GAVE_UP", "EXIT0_NO_RESUME", "EXIT0_NO_CKPT50")
+def status_failed(n, j): p = RUN(j["arm"], j["seed"]) + "/run.done"; return os.path.exists(p) and open(p).read().strip() in ("GAVE_UP", "EXIT0_NO_RESUME", "EXIT0_NO_CKPT50", "FAILED")
 
 
 def repo_cards():
@@ -116,6 +117,10 @@ def main():
             if not os.path.exists(g): run_cpu("goff_check", [PY, "tools/partner_w/goff_check.py", "0"], TREE_G, f"{RUN('goff', 0)}/goff_check.log")
             ok = os.path.exists(g) and json.load(open(g)).get("G_off_pass") is True
             st["goff"] = "pass" if ok else "FAIL"; log("G-off:", st["goff"], "(on FAIL no arm is launched and nothing is stopped)"); save(st)
+        if st["jobs"]["SMOKE0"]["status"] == "done" and not st.get("smoke"):
+            st["smoke"] = "running"; save(st)
+            run_cpu("smoke_check", [PY, "tools/partner_w/smoke_check.py"], TREE_DEV, f"{PW}/gates/smoke/smoke_check.log")
+            ok = os.path.exists(SMOKE_PASS); st["smoke"] = "pass" if ok else "FAIL"; log("smoke test:", st["smoke"]); save(st)
         if st["jobs"]["GOFF0"]["status"] == "failed" and st["goff"] is None: st["goff"] = "FAIL"; log("G-off run failed"); save(st)
         # 3. launch
         if not dry and time.time() - last_launch > 120:
@@ -131,13 +136,14 @@ def main():
                 if card is None: continue
                 tree = j["tree"]()
                 jl = f"{PW}/sched/job_{n}.log"
-                p = subprocess.Popen(["bash", f"{tree}/tools/partner_w/run_job.sh", j["arm"], str(j["seed"]), str(card)], cwd=tree, stdout=open(jl, "a"), stderr=subprocess.STDOUT, start_new_session=True)
+                cmd = ["bash", f"{tree}/tools/partner_w/smoke.sh", str(card)] if j["arm"] == "smoke" else ["bash", f"{tree}/tools/partner_w/run_job.sh", j["arm"], str(j["seed"]), str(card)]
+                p = subprocess.Popen(cmd, cwd=tree, stdout=open(jl, "a"), stderr=subprocess.STDOUT, start_new_session=True)
                 open(f"{CLAIMS}/{card}", "w").write(f"{p.pid} {n}\n")
                 s.update(status="running", pid=p.pid, card=card, started=now(), tree=tree); last_launch = time.time(); log(n, "launched on card", card, "pid", p.pid, "free", free_mib()[card], "MiB, need", NEED_TRAIN, "tree", tree); save(st)
                 break
         if all(st["jobs"][n]["status"] in ("done", "failed") for n in J):
             log("all jobs finished:", {n: st["jobs"][n]["status"] for n in J}); break
-        if st["goff"] == "FAIL" and not any(st["jobs"][n]["status"] == "running" for n in J):
+        if st["goff"] == "FAIL" and st["jobs"]["SMOKE0"]["status"] != "running" and not any(st["jobs"][n]["status"] == "running" for n in J):
             log("G-off failed and nothing is running: scheduler exits (Part 1 stopped)"); break
         time.sleep(60)
 

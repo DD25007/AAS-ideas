@@ -421,6 +421,7 @@ def main_worker(args):
         if args.merge_epochs and sampler is not None and start_epoch > 0:  # [merge-budget] merge rounds between AL cycles need the sampler's own lists (maybe_load returns copies)
             ml_pairs, cl_pairs = sampler.ml_pairs, sampler.cl_pairs
 
+        _mlcl_before, _cap_log = (len(ml_pairs), len(cl_pairs)), None  # [merge-budget] defined before the first AL cycle of this process (a resumed run may meet a merge round between cycles first); reassigned at every AL cycle
         for epoch in range(start_epoch, args.epochs):
             _save.set_epoch(epoch)
             _dump.begin_epoch(epoch)  # no-op unless --dump-merge-state

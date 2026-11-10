@@ -17,7 +17,9 @@ chk["reserve_epoch3_170"] = bool(re.search(r'\[human-pair-cap\] \{"epoch": 3, .*
 chk["off_cycle_records"] = [int(x) for x in re.findall(r"\[record-off-cycle\] \{\"epoch\": (\d+)", A + B)] == [1, 2, 4]
 chk["resume_loaded"] = "[resume] loaded" in B and "resuming at epoch 2" in B
 rr = json.load(open(f"{D}/logs/run_record.json"))
-chk["run_record"] = [c["epoch"] for c in rr["cycles"]] == [0, 3] and [c["epoch"] for c in rr.get("merge_rounds_off_cycle", [])] == [1, 2, 4]
+# RunRecord is rebuilt on every resume (CLAUDE.md), so attempt B's record holds only what B ran: cycle 3, off-cycle rounds 2 and 4 (attempt A's cycle 0 / round 1 are checked in its log above).
+# (The first version of this check expected [0, 3] / [1, 2, 4]; it was corrected after the first run showed [3] / [2, 4], which is the documented resume behaviour, not a code fault.)
+chk["run_record"] = [c["epoch"] for c in rr["cycles"]] == [3] and [c["epoch"] for c in rr.get("merge_rounds_off_cycle", [])] == [2, 4]
 def ql(e): return [json.loads(l) for l in open(f"{D}/logs/merge_fuse/questions_epoch{e}.jsonl")]
 q0, q1 = ql(0), ql(1)
 chk["warmup_100_epoch0_all_R_DINO"] = all(x["scorer"] == "R_DINO" for x in q0) and len(q0) == 100
@@ -26,6 +28,7 @@ chk["refit_every_20_batches"] = max(x["batch"] for x in q0) == 4 and max(x["batc
 chk["cycle_index_is_rank"] = [x["cycle"] for x in q0[:1] + q1[:1] + ql(2)[:1] + ql(3)[:1] + ql(4)[:1]] == [1, 2, 3, 4, 5]
 chk["hist_files"] = all(os.path.exists(f"{D}/logs/merge_fuse/hist_epoch{e}.npz") for e in range(5))
 chk["pairs_le_cap"] = all(c["consumed_total"] <= 67358 for c in rr["cycles"])
+chk["record_off_cycle_round1_in_log_A"] = "[record-off-cycle] {\"epoch\": 1," in A
 res = dict(checks=chk, pass_=all(chk.values()))
 json.dump(res, open(f"{D}/smoke_check.json", "w"), indent=1); print(json.dumps(res, indent=1))
 if res["pass_"]: open(f"{D}/SMOKE_PASS", "w").write("pass\n")

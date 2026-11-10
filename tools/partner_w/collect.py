@@ -82,7 +82,9 @@ def main():
         if arm in res["arms"]: curve[arm] = dict(Q=[PLAN[f"{arm}_s{s}"]["Q"] for s in SEEDS], Q_over_N=[PLAN[f"{arm}_s{s}"]["Q_over_N"] for s in SEEDS], macro_per_seed=Mm[arm], macro_mean=res["arms"][arm]["macro_mean"], pairs_used=[P[arm][s] for s in SEEDS])
     res["budget_curve"] = curve; res["macro_references"] = {n: Mm[n] for n in ("C0", "M_FU")}
     print("decision:", res["decision"]); print("budget curve (Q/N mean, macro mean):", {k: (round(100 * float(np.mean(v["Q_over_N"])), 2), round(v["macro_mean"], 3)) for k, v in curve.items()})
-    os.makedirs(os.path.dirname(a.out), exist_ok=True); json.dump(res, open(a.out, "w"), indent=1, default=float); print("->", a.out)
+    os.makedirs(os.path.dirname(a.out), exist_ok=True)
+    base = json.load(open(a.out)) if os.path.exists(a.out) else {}                   # w_result.json also holds the launch numbers (plan, gates, Part 2): merged, not overwritten
+    base.update(res); json.dump(base, open(a.out, "w"), indent=1, default=float); print("->", a.out)
 
 
 if __name__ == "__main__":

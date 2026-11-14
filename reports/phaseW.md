@@ -2,7 +2,7 @@
 
 Written for: the project owner, who will message when the runs are done and needs the gates, the launch facts and the commands to collect the verdict. Branch `w-budget` (from `v-validate` 80b1045), worktree `/storage/dd25007/AAS-ideas-w`; numbers in `/bhallukah/dd25007/phaseW/w_result.json`. Prereg `reports/phaseW_prereg.md` and cost table `reports/phaseW_cost_table.md`: hashed (`reports/phaseW_prereg.sha256.txt`) before any result; `sha256sum -c` re-run immediately before this report: OK.
 
-**State: Part 2 finished; G-off and the smoke test passed; Part 1 launched, 3 of 12 runs running, 9 queued; no arm has produced a number.** Nothing in this report is a result about E, Q15 or Q30.
+**State at the launch (10 Nov): Part 2 finished; G-off and the smoke test passed; Part 1 launched, 3 of 12 runs running, 9 queued; no arm had produced a number. ~~Nothing in this report is a result about E, Q15 or Q30.~~ Superseded: the results (15 Nov) are in the section "Results" below, after the launch sections.**
 
 ## Cost table (before launch; `reports/phaseW_cost_table.md`)
 
@@ -138,3 +138,157 @@ $PY tools/partner_w/collect.py                     # the rules of section 3 appl
 - **Left on /bhallukah:** Q30 s1 (epoch 49 of 50 at the time, 4 attempts, resumed from epoch 15 on 14 Nov 04:50). The queue state is in `sched/state.json`; Q15 s0 and s2 are in their third and second resumed attempt respectively (attempt numbers continue across the move).
 - **Lost compute:** about 1 GPU-h each for the four restarted runs, about 15 min for Q15 s2; the outage itself stalled all runs for about 3.5 days.
 - **Card 4** is used by another phase of this repo (`AAS-ideas-g0`), so the one-job-per-card rule keeps my scheduler off it.
+
+## Results (added 15 Nov 2026; supersedes the "State" line above, which describes the launch)
+
+All 12 arm runs finished (50 epochs, `checkpoint_50` present, final micro = epoch-49 micro). `collect.py` applied the preregistered rules mechanically; numbers in `/bhallukah/dd25007/phaseW/w_result.json` (rules) and `w_extra.json` / `w_extra.md` (descriptive tables, `tools/partner_w/extra_tables.py`). Prereg hash re-verified before this section: OK.
+
+**Verdict: no arm is adopted. E is WORSE than M_FU. Q15 and Q30 are NO CHANGE ("cannot exclude effects up to 0.80 pp"); Q30 is the only arm whose mean gain reaches the +0.80 pp bar, and it misses the p rule (0.0571 against the required 0.0286).**
+
+| arm | per-seed macro (s0 / s1 / s2 / s3) | mean | vs M_FU (59.329): diff, exact p, Hedges g | paired diff per seed | vs C0 (56.194): diff, p | pairs <= C0 cap | all 4 above all 4 of M_FU | verdict |
+|---|---|---|---|---|---|---|---|---|
+| E | 57.678 / 57.962 / 58.246 / 58.055 | 57.985 | **-1.343**, 0.0286, -4.54 | -1.73 / -1.01 / -1.06 / -1.58 | +1.79, 0.0286 | yes | no (all below) | **WORSE** |
+| Q15 | 60.133 / 60.173 / 60.087 / 59.157 | 59.888 | +0.559, 0.1143, +1.22 | +0.72 / +1.21 / +0.78 / -0.48 | +3.69, 0.0286 | yes | no | NO CHANGE |
+| Q30 | 59.883 / 59.581 / 60.542 / 61.148 | 60.288 | **+0.960**, 0.0571, +1.57 | +0.47 / +0.61 / +1.24 / +1.52 | +4.09, 0.0286 | yes | **no: seed 1 (59.581) is below M_FU's best seed (59.632)** | NO CHANGE |
+
+Decision rule output: `adopt = none`. Per rule, the reruns (sampler-fixed, LBAS, backbones, BECA-L) are not started.
+
+### Budget curve (macro mAP against Q; 4-seed means)
+
+| Q as share of N | arm | macro | merge questions per run | pairs used (mean of 4 seeds) |
+|---|---|---|---|---|
+| 7.4% (Q = 5,000) | M_FU (E1) | 59.33 | 5,000 | 64,468 |
+| 15% | Q15 | 59.89 (+0.56) | about 10,100 | 63,611 |
+| 30% | Q30 | 60.29 (+0.96) | about 20,200 | 65,320 |
+| 7.4%, early | E | 57.99 (-1.34) | 5,000 | 59,888 |
+
+The curve rises with Q but flattens: +0.56 pp for the first 7.6 points of N, +0.40 pp for the next 15 points. Q30 against Q15 is not distinguishable (+0.40, exact p = 0.40, 2 of 4 seeds positive). Total human pairs are about the same in M_FU, Q15 and Q30 (the cap binds by design: the merge questions are paid for by cutting cycle-0 ConSam pairs), so Q is a reallocation of the same budget, not an extra budget. Q30 seed 0 used 67,273 of 67,358 pairs.
+
+### Descriptive paired tests (post hoc, NOT preregistered; n = 4 pairs, seeds share split and training seed)
+
+| comparison | mean diff | sd of the 4 paired diffs | seeds positive | paired t (df 3) p | exact sign-flip p (minimum 0.125) |
+|---|---|---|---|---|---|
+| Q30 - M_FU | +0.960 | 0.50 | 4 / 4 | 0.031 | 0.125 |
+| Q15 - M_FU | +0.559 | 0.72 | 3 / 4 | 0.219 | 0.25 |
+| E - M_FU | -1.343 | 0.37 | 0 / 4 | 0.005 | 0.125 |
+| Q30 - Q15 | +0.401 | 1.15 | 2 / 4 | 0.535 | 0.75 |
+| Q15 - E | +1.902 | 0.59 | 4 / 4 | 0.008 | 0.125 |
+
+The paired view says Q30 is consistently ahead of M_FU on every seed, which the unpaired permutation test cannot register with a 70-split floor and one overlapping pair. It is not a rule: with 4 pairs the exact test cannot go below p = 0.125, and the paired t-test leans on a normality assumption that 4 points cannot support.
+
+### Per-dataset mAP (%, mean of 4 seeds; differences in pp; descriptive, no per-dataset test)
+
+| dataset | C0 | M_FU | E | Q15 | Q30 | E - M_FU | Q15 - M_FU | Q30 - M_FU | Q30 sd |
+|---|---|---|---|---|---|---|---|---|---|
+| AmvrakikosTurtles (turtle) | 20.93 | 23.14 | 20.00 | 20.50 | 19.22 | -3.14 | -2.64 | -3.92 | 1.95 |
+| CatIndividualImages | 67.85 | 71.65 | 70.05 | 74.59 | 76.45 | -1.60 | +2.94 | +4.80 | 0.66 |
+| Chicks4FreeID | 72.14 | 74.87 | 74.25 | 76.00 | 76.42 | -0.62 | +1.13 | +1.55 | 1.43 |
+| CowDataset | 82.33 | 83.94 | 82.58 | 84.35 | 85.06 | -1.36 | +0.41 | +1.11 | 1.64 |
+| DogFaceNet | 40.67 | 43.95 | 43.86 | 43.68 | 43.12 | -0.09 | -0.27 | -0.83 | 1.02 |
+| MPDD | 82.65 | 83.83 | 83.72 | 85.11 | 84.61 | -0.11 | +1.28 | +0.78 | 1.34 |
+| MultiCamCows2024 | 59.94 | 65.91 | 62.93 | 68.36 | 70.53 | -2.98 | +2.46 | +4.63 | 0.95 |
+| PolarBearVidID | 60.38 | 63.54 | 63.44 | 65.31 | 64.50 | -0.11 | +1.76 | +0.95 | 1.20 |
+| PrimFace | 50.99 | 57.02 | 56.32 | 57.70 | 60.03 | -0.70 | +0.69 | +3.02 | 1.04 |
+| ReunionTurtles (turtle) | 28.46 | 28.96 | 28.56 | 28.06 | 27.20 | -0.41 | -0.91 | -1.76 | 0.71 |
+| SeaStarReID2023 | 78.94 | 83.42 | 83.48 | 85.96 | 85.69 | +0.06 | +2.54 | +2.27 | 1.38 |
+| SouthernProvinceTurtles (turtle) | 55.34 | 59.07 | 56.19 | 59.24 | 59.55 | -2.88 | +0.18 | +0.48 | 0.91 |
+| ZakynthosTurtles (turtle) | 29.90 | 31.97 | 28.44 | 29.68 | 31.37 | -3.53 | -2.29 | -0.60 | 2.27 |
+| **macro (13)** | 56.19 | 59.33 | 57.99 | 59.89 | 60.29 | -1.34 | +0.56 | +0.96 | |
+| turtles (4) mean | 33.66 | 35.78 | 33.30 | 34.37 | 34.34 | -2.49 | -1.41 | -1.45 | |
+| other 9 datasets mean | 66.21 | 69.79 | 68.96 | 71.23 | 71.82 | -0.83 | +1.44 | +2.03 | |
+| micro (mean of 4 seeds) | 58.90 | 62.98 | 61.56 | 64.58 | 65.38 | -1.42 | +1.60 | +2.40 | |
+
+- **Where Q30 / Q15 gain:** the large datasets: Cat +4.8 / +2.9, MultiCamCows2024 +4.6 / +2.5, PrimFace +3.0 / +0.7, SeaStar +2.3 / +2.5, Chicks +1.6 / +1.1, Cow +1.1 / +0.4. Mean over the 9 non-turtle datasets: Q30 +2.03, Q15 +1.44 (micro mAP +2.40 and +1.60).
+- **Where they lose:** the four turtle datasets, mean -1.45 (Q30) and -1.41 (Q15) against M_FU (Amvrakikos -3.9 / -2.6, Reunion -1.8 / -0.9, Zakynthos -0.6 / -2.3, SouthernProvince +0.5 / +0.2), and DogFaceNet (-0.8 / -0.3). Per-dataset seed sds are 0.7-2.3 pp (Q30 column), so the turtle differences are within one to two seed sds, but they have the same sign for both arms. **Why the turtles lose is not measured.** One candidate cause, untested: Q15 and Q30 cut 10-20k ConSam pairs at cycle 0 (ConSam pairs per run fall from about 59.5k in M_FU to about 53.5k in Q15 and 45k in Q30), and the small turtle datasets get relatively few merge questions (their share of questions falls from 6.0% in M_FU to 3.6% in Q15 and 3.0% in Q30). Part 2 found the turtle merges are inside the candidate union (3.8% outside), so a candidate limit does not explain it.
+- **E** is below M_FU on 11 of 13 datasets; the largest losses are Amvrakikos -3.1, Zakynthos -3.5, MultiCamCows -3.0, SouthernProvince -2.9.
+- The macro is a mean of datasets, so a policy that helps big datasets and hurts small ones shows a smaller macro gain than the micro gain; the preregistered verdict is on macro.
+
+### Questions per round: yield falls with Q (4 seeds pooled; "same" = answered same identity)
+
+| arm | round (epoch) | questions (4 seeds) | same | same-rate | units merged away (before - after, sum) |
+|---|---|---|---|---|---|
+| M_FU | 1 (10) | 5000 | 3409 | 68.2% | 2642 |
+| M_FU | 2 (20) | 5000 | 3436 | 68.7% | 2879 |
+| M_FU | 3 (30) | 5000 | 3470 | 69.4% | 2742 |
+| M_FU | 4 (40) | 5000 | 2056 | 41.1% | 1570 |
+| **M_FU** | all | 20000 | 12371 | 61.9% | 9833 |
+| E | 1 (0) | 5000 | 3572 | 71.4% | 3008 |
+| E | 2 (5) | 5000 | 4102 | 82.0% | 3899 |
+| E | 3 (10) | 5000 | 3941 | 78.8% | 3132 |
+| E | 4 (15) | 5000 | 3846 | 76.9% | 3285 |
+| **E** | all | 20000 | 15461 | 77.3% | 13324 |
+| Q15 | 1 (10) | 10098 | 5330 | 52.8% | 4013 |
+| Q15 | 2 (20) | 10098 | 5937 | 58.8% | 5074 |
+| Q15 | 3 (30) | 10097 | 3790 | 37.5% | 2746 |
+| Q15 | 4 (40) | 10096 | 1384 | 13.7% | 1059 |
+| **Q15** | all | 40389 | 16441 | 40.7% | 12892 |
+| Q30 | 1 (10) | 20195 | 8223 | 40.7% | 6163 |
+| Q30 | 2 (20) | 20195 | 8250 | 40.9% | 6465 |
+| Q30 | 3 (30) | 20195 | 2984 | 14.8% | 2292 |
+| Q30 | 4 (40) | 20192 | 861 | 4.3% | 622 |
+| **Q30** | all | 80777 | 20318 | 25.2% | 15542 |
+
+- Arm E's yield is high (77% same, 13,324 units merged away against 9,833 in M_FU) and still the result is worse: early merges at an untrained memory bank are accurate in the sense that the answers are "same" often, but they do not translate into better mAP. In E, round 1 at epoch 0 asks the same 893 / 1,250 "same" on every seed (the epoch-0 state is identical across seeds up to the pretrained bank). Why early merging costs 1.3 pp is not measured; E also left 3.9-11.0k pairs unspent (below), so it mixes timing with a smaller budget.
+- In Q30, rounds 3 and 4 yield 14.8% and 4.3% same. The last 20k questions (round 4 over 4 seeds: 20,192 questions, 861 "same") produce 622 units merged away. Round 4 of Q15 yields 13.7%. So most of the larger Q is spent on late questions with a low yield. A schedule that front-loads (Q30 rounds 1-2 take 40.7% yield) or stops on yield was not tested here (M_FR, E1, was routing on yield and was below M_FU).
+
+### Where the questions went (share of all questions, 4 seeds pooled)
+
+| dataset | M_FU | E | Q15 | Q30 |
+|---|---|---|---|---|
+| CatIndividualImages | 34.0% | 30.4% | 35.3% | 32.4% |
+| MultiCamCows2024 | 9.2% | 9.3% | 16.1% | 19.6% |
+| SeaStarReID2023 | 12.9% | 15.3% | 13.3% | 15.4% |
+| DogFaceNet | 17.2% | 17.2% | 12.8% | 13.6% |
+| PrimFace | 5.8% | 7.6% | 4.2% | 4.2% |
+| Chicks4FreeID | 4.1% | 4.5% | 3.3% | 3.9% |
+| MPDD | 2.3% | 3.3% | 2.1% | 2.5% |
+| SouthernProvinceTurtles (turtle) | 3.3% | 0.6% | 3.3% | 2.5% |
+| PolarBearVidID | 5.1% | 5.2% | 4.0% | 2.5% |
+| CowDataset | 3.5% | 4.0% | 3.3% | 2.2% |
+| ReunionTurtles (turtle) | 1.7% | 1.5% | 1.7% | 0.9% |
+| ZakynthosTurtles (turtle) | 0.6% | 0.7% | 0.4% | 0.2% |
+| AmvrakikosTurtles (turtle) | 0.4% | 0.4% | 0.3% | 0.1% |
+| total questions | 20000 | 20000 | 40389 | 80777 |
+
+Cat and MultiCamCows take the extra questions (MultiCamCows 9.2% -> 19.6% in Q30), which matches their gains (+4.6 pp). DogFaceNet, the other large dataset, gets a smaller share under larger Q (17.2% -> 13.6%) and does not gain.
+
+### Pairs and attempts per run
+
+| arm | seed | pairs used | cap | unspent | merge questions | ConSam pairs | attempts (1 = uninterrupted) | macro |
+|---|---|---|---|---|---|---|---|---|
+| M_FU | 0 | 65011 | 67358 | 2347 | 5000 | 60011 | 1 | 59.412 |
+| M_FU | 1 | 63757 | 68413 | 4656 | 5000 | 58757 | 1 | 58.968 |
+| M_FU | 2 | 65669 | 66129 | 460 | 5000 | 60669 | 1 | 59.304 |
+| M_FU | 3 | 63436 | 67358 | 3922 | 5000 | 58436 | 1 | 59.632 |
+| E | 0 | 58561 | 67358 | 8797 | 5000 | 53561 | 3 | 57.678 |
+| E | 1 | 57454 | 68413 | 10959 | 5000 | 52454 | 2 | 57.962 |
+| E | 2 | 60128 | 66129 | 6001 | 5000 | 55128 | 2 | 58.246 |
+| E | 3 | 63410 | 67358 | 3948 | 5000 | 58410 | 1 | 58.055 |
+| Q15 | 0 | 62353 | 67358 | 5005 | 10104 | 52249 | 2 | 60.133 |
+| Q15 | 1 | 64327 | 68413 | 4086 | 10262 | 54065 | 3 | 60.173 |
+| Q15 | 2 | 64106 | 66129 | 2023 | 9919 | 54187 | 3 | 60.087 |
+| Q15 | 3 | 63659 | 67358 | 3699 | 10104 | 53555 | 1 | 59.157 |
+| Q30 | 0 | 67273 | 67358 | 85 | 20207 | 47066 | 2 | 59.883 |
+| Q30 | 1 | 65308 | 68413 | 3105 | 20524 | 44784 | 3 | 59.581 |
+| Q30 | 2 | 64969 | 66129 | 1160 | 19839 | 45130 | 1 | 60.542 |
+| Q30 | 3 | 63729 | 67358 | 3629 | 20207 | 43522 | 1 | 61.148 |
+
+- Every run is at or below its C0 cap. E and Q15 leave more of the cap unspent (E 3.9-11.0k, Q15 2.0-5.0k) than M_FU (0.5-4.7k); why ConSam's later cycles use fewer pairs after early or large merging is not measured.
+- **Resumed runs.** 8 of 12 runs were resumed one or more times (attempts > 1; the crash at epoch 9-10 on 10 Nov and the outage). The uninterrupted runs are E s3, Q15 s3, Q30 s2, Q30 s3. Their macros: E s3 58.055 (the other E seeds 57.68 / 57.96 / 58.25), Q15 s3 59.157 (the others 60.13 / 60.17 / 60.09), Q30 s2 and s3 60.542 / 61.148 (the others 59.883 / 59.581). There is no consistent direction (uninterrupted is lowest for Q15 and highest for Q30), and each arm has 1-2 uninterrupted seeds, so this can neither show nor exclude a resume effect. For Q30, the two uninterrupted seeds give +1.24 and +1.52 pp over M_FU; the two resumed seeds give +0.47 and +0.61. For Q15, the uninterrupted seed gives -0.48, the three resumed +0.72 / +1.21 / +0.78. Any decision that rests on Q30 or Q15 mean gains rests on a mixed set of resumed and uninterrupted runs.
+
+### Things that bear on the decision
+
+1. **Under the registered rule the answer is NO CHANGE for Q30** (and for Q15); nothing in Part 1 qualifies for adoption. Q30's mean gain (+0.96) is above the MDE and all four paired differences are positive, but one of its seeds (s1) is below M_FU's best seed, so the p = 0.0286 condition fails.
+2. **Q30 is a real candidate, not a null.** The simulation below uses the observed spreads (M_FU sd 0.28, Q30 sd 0.70; descriptive, assumes normal seeds): if the true Q30 gain were +0.96 pp, a new 4 + 4 comparison would satisfy "all 4 above all 4" with probability about 0.43-0.67 (sd 0.77 / 0.50); for a true +0.80 pp, 0.32-0.51; for +0.50 pp, 0.15-0.23. So a repeat of the same design would more likely miss than hit even if the effect is real. A confirmation would need either more seeds with a new pre-registered rule (not allowed by the current rule without one) or a design with a paired comparison, and about 4 x 17 GPU-h = 70 GPU-h per 4 Q30 seeds (E1 timings, the Q30 runs of this phase took about 14-17 h each on the quieter cards).
+3. **The gain is concentrated in the big datasets and costs the turtles** (+2.0 on 9 datasets, -1.4 on the 4 turtles). If the target is macro over all 13 datasets this nets to +0.96; if small-identity datasets matter more, Q is not a free improvement.
+4. **E should be dropped**: all four seeds below M_FU, 11 of 13 datasets lower, and the same-rate (77%) shows it is not a yield problem.
+5. **Q15 vs Q30**: not distinguishable. Q30 spends 4 x the merge questions of M_FU for a gain of about 1 pp, with a last-round yield of 4%.
+6. **Caveats that limit all of this:** n = 4 per arm; 8 of 12 runs resumed; the preregistered test cannot return p below 0.0286 and cannot register a one-seed overlap; Q is confounded with the cycle-0 cut by design (the questions are paid for by fewer ConSam pairs), so "more questions" and "fewer ConSam pairs" are not separated; the M_FU comparator was run uninterrupted on a quieter period.
+
+### Not measured, and why (additions)
+
+- Whether the resumed runs equal uninterrupted ones on the between-cycle paths (no paired rerun).
+- Why the turtles lose under larger Q, and why E loses (no run varies one factor at a time).
+- Any Q between 15% and 30%, any Q above 30%, other round timings, and the combination of larger Q with yield stopping.
+- The effect of the 4 + 4 permutation test's floor: Q30's p = 0.0571 is one overlapping pair; no further seeds exist under the current rule.
+

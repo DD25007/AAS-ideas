@@ -26,6 +26,7 @@ export CUDA_VISIBLE_DEVICES=$GPU
 export PYTHONHASHSEED=0 CUBLAS_WORKSPACE_CONFIG=:4096:8 OOM_GUARD=1 OOM_GUARD_BALLAST_GB=14
 export HITL_GALLERY_CACHE=/storage/dd25007/AAS-ideas/.cache/gallery
 source /bhallukah/dd25007/phaseV/env.sh; export BECA_LOCK_DIR=
+export TMPDIR=/storage/dd25007/phaseW_runs/tmp; mkdir -p $TMPDIR      # 14 Nov: the NFS (/bhallukah) hung for days; multiprocessing temp dirs now live on /storage (no effect on any number)
 BASEARGS="-d wildlife --subset combined -s ConSam --seed 1 --split-seed 0 --canonical-pairs --data-dir /storage/dd25007/AAS-ideas/dataroot -j 6 --deterministic --train-seed $S --fast-rerank
  --merge-queries fuse_u --merge-state-dir $OUT/state --logs-dir $OUT/logs $EXTRA"
 echo "arm=$ARM seed=$S gpu=$GPU gpu_model=\"$(nvidia-smi --id=$GPU --query-gpu=name --format=csv,noheader)\" tree=$TREE git=$(git rev-parse HEAD) started=$(date -Iseconds) args: $BASEARGS" >> $OUT/cmd.txt

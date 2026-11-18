@@ -23,11 +23,28 @@ class PoolDS(torch.utils.data.Dataset):          # module level: forkserver work
 def log(*a): print(time.strftime("%H:%M:%S"), *a, flush=True)
 
 
+def wait_for_vram():
+    """addendum 4 (owner's updated GPU rule: re-read free memory before EVERY launch, serial jobs inside one script included): block until the physical card has >= EMBED_NEED_MIB free
+    (default 18,728 = 16,680 MiB peak + 2 GiB; embed.py's own peak was never measured, so the arms' peak is used).  CUDA_VISIBLE_DEVICES holds the physical index; no CUDA call is made before this returns."""
+    import subprocess
+    need = int(os.environ.get("EMBED_NEED_MIB", "18728")); dev = os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",")[0]
+    if not dev.isdigit(): return
+    t0 = time.time(); waited = False
+    while True:
+        try: free = int(subprocess.run(["nvidia-smi", "--id=" + dev, "--query-gpu=memory.free", "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=60).stdout.strip())
+        except Exception: free = need
+        if free >= need: break
+        if not waited: log(f"[vram-gate] card {dev}: free {free} MiB < {need}; waiting"); waited = True
+        time.sleep(120)
+    log(f"[vram-gate] card {dev}: free {free} MiB >= {need} after {time.time() - t0:.0f} s")
+
+
 def main():
     import multiprocessing as mp; mp.set_start_method("forkserver", force=True)
     ap = argparse.ArgumentParser(); ap.add_argument("name"); ap.add_argument("run"); ap.add_argument("--device", default="cuda:0"); ap.add_argument("--ckpt", default=None)
     ap.add_argument("--out", default=None); ap.add_argument("--no-gate", action="store_true"); ap.add_argument("--scratch", default=None, help="where gate_eval/ and embed_gate.json go (default: the run dir; set it for a run dir of another phase)"); a = ap.parse_args()
     scratch = a.scratch or a.run
+    wait_for_vram()
     from spcl import models
     from utils import get_evaluation_results
     from wildlife_tools.features import DeepFeatures

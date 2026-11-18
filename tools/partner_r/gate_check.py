@@ -84,7 +84,7 @@ def g_share():
     A, B = f"{G}/goff_q30", f"{G}/gshare"; ta, tb = txt(A), txt(B); R = {"exit_ok": open(f"{B}/run.done").read().strip() == "FINISHED"}
     ba, bb = open(f"{A}/logs/merge_fuse/questions_epoch10.jsonl", "rb").read(), open(f"{B}/logs/merge_fuse/questions_epoch10.jsonl", "rb").read(); R["round1_list_bytes_equal"] = (ba == bb); R["n_questions"] = len(ba.splitlines())
     ma, mb = mq_line(ta, 10), mq_line(tb, 10); R["merge_queries_line_equal"] = all(ma.get(k) == mb.get(k) for k in KEYS_MQ)
-    ign = set(); ra, rb = records(ta), records(tb); R["records_epochs_0_10_equal"] = all(strip_wall(ra[e], "", ign) == strip_wall(rb[e], "", ign) for e in range(11)) and sorted(ra) == sorted(rb); R["ignored_wallclock_paths"] = sorted(ign); R["comparator"] = "addendum 2: keys ending _seconds ignored"
+    ign = set(); ra, rb = records(ta), records(tb); R["record_epochs"] = sorted(ra); R["records_epochs_0_10_equal"] = sorted(ra) == sorted(rb) and sorted(ra) == [0, 10] and all(strip_wall(ra[e], "", ign) == strip_wall(rb[e], "", ign) for e in sorted(ra)); R["ignored_wallclock_paths"] = sorted(ign); R["comparator"] = "addendum 2: keys ending _seconds ignored"
     tr = {}
     for e in range(11):
         a, b = np.load(f"{A}/logs/loss_trace_epoch{e}.npy"), np.load(f"{B}/logs/loss_trace_epoch{e}.npy"); tr[e] = dict(n=len(a), equal=same(a, b), first50_equal=same(a[:50], b[:50]))

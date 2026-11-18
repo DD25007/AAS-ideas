@@ -33,11 +33,13 @@ def sh(cmd): return subprocess.run(cmd, capture_output=True, text=True).stdout
 
 def rundir(n):
     if n in GATE_JOBS: return f"{G}/{GATE_NAME[n]}"
+    if n.startswith("EMBQ30_s"): return f"{PR}/feats_old/Q30_s{n.rsplit('_s', 1)[1]}"
     a, s = n.rsplit("_s", 1); return f"{PR}/runs/{a}/s{s}"
 
 
 def jobs():
     J = {g: dict(arm="gate", deps=[]) for g in GATE_JOBS}
+    for s in range(4): J[f"EMBQ30_s{s}"] = dict(arm="EMBQ30", seed=s, deps=[])      # Phase W's Q30 seeds 0-3: final-model features for the R1-removed comparator (minutes each)
     for a, seeds in ARM_SEEDS.items():
         for s in seeds:
             d = ["RELEASE_MAIN"] + (["RELEASE_SKY"] if a.startswith("SKY") or a == "GSUP" else []) + ([f"C0SQ_s{s}"] if a == "Q30SQ" else [])
@@ -45,7 +47,7 @@ def jobs():
     return J
 
 
-ORDER = (GATE_JOBS + ["C0SQ_s0", "C0CUT_s0", "SKYSQ_s0", "Q45_s0", "FRONT30_s0", "GSUP_s0", "C0SQ_s1", "C0SQ_s2", "C0SQ_s3"] + [f"Q30SQ_s{s}" for s in range(4)]
+ORDER = (GATE_JOBS + ["C0SQ_s0", "C0CUT_s0", "SKYSQ_s0", "Q45_s0", "FRONT30_s0", "GSUP_s0", "C0SQ_s1", "C0SQ_s2", "C0SQ_s3"] + [f"EMBQ30_s{s}" for s in range(4)] + [f"Q30SQ_s{s}" for s in range(4)]
          + [f"{a}_s{s}" for s in (1, 2, 3) for a in ("SKYSQ", "Q45", "FRONT30", "C0CUT", "SKY256")])
 
 
@@ -216,7 +218,7 @@ def main():
                 fr = free_mib().get(card, 0)                                          # read again immediately before the launch
                 if fr - peak < 2048: continue
                 jl = f"{PR}/sched/job_{n}.log"; os.makedirs(os.path.dirname(jl), exist_ok=True); env = dict(os.environ, NEED_MIB=str(peak + 2048))
-                cmd = ["bash", f"{TREE}/tools/partner_r/gates.sh", GATE_NAME[n], str(card)] if n in GATE_JOBS else ["bash", f"{TREE}/tools/partner_r/run_job.sh", j["arm"], str(j["seed"]), str(card)]
+                cmd = ["bash", f"{TREE}/tools/partner_r/gates.sh", GATE_NAME[n], str(card)] if n in GATE_JOBS else ["bash", f"{TREE}/tools/partner_r/embq30.sh", str(j["seed"]), str(card)] if j["arm"] == "EMBQ30" else ["bash", f"{TREE}/tools/partner_r/run_job.sh", j["arm"], str(j["seed"]), str(card)]
                 p = subprocess.Popen(cmd, cwd=TREE, stdout=open(jl, "a"), stderr=subprocess.STDOUT, start_new_session=True, env=env)
                 cl.append(dict(pid=p.pid, job=n, card=card, start=now())); write_claims(cl)
                 s.update(status="running", pid=p.pid, card=card, started=now(), tree=TREE, peak_mib=peak); st["last_card_launch"][str(card)] = time.time(); last_launch = time.time()

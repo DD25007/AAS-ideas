@@ -26,7 +26,8 @@ def log(*a): print(time.strftime("%H:%M:%S"), *a, flush=True)
 def main():
     import multiprocessing as mp; mp.set_start_method("forkserver", force=True)
     ap = argparse.ArgumentParser(); ap.add_argument("name"); ap.add_argument("run"); ap.add_argument("--device", default="cuda:0"); ap.add_argument("--ckpt", default=None)
-    ap.add_argument("--out", default=None); ap.add_argument("--no-gate", action="store_true"); a = ap.parse_args()
+    ap.add_argument("--out", default=None); ap.add_argument("--no-gate", action="store_true"); ap.add_argument("--scratch", default=None, help="where gate_eval/ and embed_gate.json go (default: the run dir; set it for a run dir of another phase)"); a = ap.parse_args()
+    scratch = a.scratch or a.run
     from spcl import models
     from utils import get_evaluation_results
     from wildlife_tools.features import DeepFeatures
@@ -38,7 +39,7 @@ def main():
     ex = DeepFeatures(model, device=a.device, num_workers=6, batch_size=32)
     out = a.out or f"{a.run}/feats_{a.name}.npz"; os.makedirs(os.path.dirname(out), exist_ok=True)
     if not a.no_gate:
-        folder = f"{a.run}/gate_eval"; os.makedirs(folder, exist_ok=True)
+        folder = f"{scratch}/gate_eval"; os.makedirs(folder, exist_ok=True)
         get_evaluation_results(ex, dataset, folder, 49); model = model.to(a.device)
         new_e = json.load(open(f"{folder}/evaluation_metrics_50.json")); new_m = json.load(open(f"{folder}/micro_metrics_50.json"))
         ld = f"{logs}/wildlife/combined/evaluation"
@@ -46,7 +47,7 @@ def main():
         diffs = [abs(x - y) for k in old_e for x, y in zip(old_e[k], new_e[k])] + [abs(old_m[k] - new_m[k]) for k in old_m]
         ok = (old_e == new_e) and (old_m == new_m)
         gate = dict(ok=bool(ok), max_abs_diff=float(max(diffs)), macro_mAP_new=float(np.mean(new_e["mAP"])), macro_mAP_logged=float(np.mean(old_e["mAP"])), n_values=len(diffs))
-        json.dump(gate, open(f"{a.run}/embed_gate.json", "w"), indent=1); log(a.name, "GATE", gate)
+        json.dump(gate, open(f"{scratch}/embed_gate.json", "w"), indent=1); log(a.name, "GATE", gate)
         if not ok: log("GATE FAILED"); sys.exit(2)
     pool = np.load(C.POOL, allow_pickle=True)["paths"]
     fq = np.asarray(ex(dq).features, np.float32); model = model.to(a.device); fg = np.asarray(ex(dg).features, np.float32); model = model.to(a.device)

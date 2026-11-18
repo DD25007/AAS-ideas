@@ -16,6 +16,18 @@ RECRE = re.compile(r"\[record\] (\{.*\})\s*$", re.M); MQ = re.compile(r"\[merge-
 
 def txt(d): return "".join(open(f, errors="replace").read() for f in sorted(glob.glob(f"{d}/attempt_*.log")))
 def records(t): return {r["epoch"]: r for r in (json.loads(m) for m in RECRE.findall(t.replace("\r", "")) if m.startswith("{"))}
+def strip_wall(x, path="", found=None):
+    """drop wall-clock keys (name ends in _seconds) recursively; paths of dropped keys go into `found` (addendum 2)"""
+    if isinstance(x, dict):
+        o = {}
+        for k, v in x.items():
+            if k.endswith("_seconds"):
+                if found is not None: found.add(f"{path}/{k}")
+                continue
+            o[k] = strip_wall(v, f"{path}/{k}", found)
+        return o
+    if isinstance(x, list): return [strip_wall(v, path, found) for v in x]
+    return x
 def first_record(p):
     for l in open(p, errors="replace"):
         m = RECRE.search(l)
@@ -62,7 +74,8 @@ def g_off_q30():
     R["round1_list"] = dict(n_new=len(qa), n_phaseW=len(qb), equal_all_fields_in_order=(qa == qb), answers_equal=([x["answer"] for x in qa] == [x["answer"] for x in qb]), order_equal=([(x["img_a"], x["img_b"]) for x in qa] == [(x["img_a"], x["img_b"]) for x in qb]))
     ma, mb = mq_line(t, 10), mq_line(w, 10)
     R["merge_queries_line"] = {k: [ma.get(k), mb.get(k)] for k in KEYS_MQ}; R["merge_queries_line_equal"] = all(ma.get(k) == mb.get(k) for k in KEYS_MQ)
-    ra, rb = records(t), records(w); R["records"] = {e: dict(equal=(ra[e] == rb[e]), differing=[k for k in rb[e] if ra[e].get(k) != rb[e].get(k)]) for e in (0, 10)}
+    ra, rb = records(t), records(w); ign = set(); ra = {e: strip_wall(v, "", ign) for e, v in ra.items()}; rb = {e: strip_wall(v, "", ign) for e, v in rb.items()}
+    R["records"] = {e: dict(equal=(ra[e] == rb[e]), differing=[k for k in rb[e] if ra[e].get(k) != rb[e].get(k)]) for e in (0, 10)}; R["ignored_wallclock_paths"] = sorted(ign); R["comparator"] = "addendum 2: keys ending _seconds ignored"; R["strict_result"] = "FAIL (merge.merge_step_seconds only), see g_off_q30_strict_FAIL.json"
     R["PASS"] = bool(R["exit_ok"] and R["round1_list"]["equal_all_fields_in_order"] and R["merge_queries_line_equal"] and all(v["equal"] for v in R["records"].values()))
     out("g_off_q30", R)
 
@@ -71,7 +84,7 @@ def g_share():
     A, B = f"{G}/goff_q30", f"{G}/gshare"; ta, tb = txt(A), txt(B); R = {"exit_ok": open(f"{B}/run.done").read().strip() == "FINISHED"}
     ba, bb = open(f"{A}/logs/merge_fuse/questions_epoch10.jsonl", "rb").read(), open(f"{B}/logs/merge_fuse/questions_epoch10.jsonl", "rb").read(); R["round1_list_bytes_equal"] = (ba == bb); R["n_questions"] = len(ba.splitlines())
     ma, mb = mq_line(ta, 10), mq_line(tb, 10); R["merge_queries_line_equal"] = all(ma.get(k) == mb.get(k) for k in KEYS_MQ)
-    ra, rb = records(ta), records(tb); R["records_epochs_0_10_equal"] = all(ra[e] == rb[e] for e in range(11)) and sorted(ra) == sorted(rb)
+    ign = set(); ra, rb = records(ta), records(tb); R["records_epochs_0_10_equal"] = all(strip_wall(ra[e], "", ign) == strip_wall(rb[e], "", ign) for e in range(11)) and sorted(ra) == sorted(rb); R["ignored_wallclock_paths"] = sorted(ign); R["comparator"] = "addendum 2: keys ending _seconds ignored"
     tr = {}
     for e in range(11):
         a, b = np.load(f"{A}/logs/loss_trace_epoch{e}.npy"), np.load(f"{B}/logs/loss_trace_epoch{e}.npy"); tr[e] = dict(n=len(a), equal=same(a, b), first50_equal=same(a[:50], b[:50]))

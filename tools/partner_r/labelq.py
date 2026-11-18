@@ -34,11 +34,13 @@ def scope(lab):
     res["macro_T"] = float(np.mean(Ts)); res["macro_P"] = float(np.mean(Ps)); return res
 
 
-ARMS = ("C0CUT", "C0SQ", "Q30SQ", "Q45", "FRONT30"); only = sys.argv[sys.argv.index("--only") + 1].split(",") if "--only" in sys.argv else None
+ARMS = ("C0CUT", "C0SQ", "Q30SQ", "Q45", "FRONT30", "Q:C0", "Q:Q30")      # "Q:<arm>" = Phase Q's seeds 4-7 (the comparators' seeds 0-3 have no per-epoch label files): labels in /storage/dd25007/phaseQ_ckpt, logs in phaseQ_runs; descriptive, other seeds
+only = sys.argv[sys.argv.index("--only") + 1].split(",") if "--only" in sys.argv else None
 out = json.load(open(f"{PR}/labelq.json")) if os.path.exists(f"{PR}/labelq.json") else {}
 for arm in ARMS:
-    for s in range(4):
-        name = f"{arm}_s{s}"; run = f"{PR}/runs/{arm}/s{s}"
+    for s in (range(4, 8) if arm.startswith("Q:") else range(4)):
+        q = arm.startswith("Q:")
+        name = f"{arm}_s{s}"; run = f"/storage/dd25007/phaseQ_runs/{arm[2:]}/s{s}" if q else f"{PR}/runs/{arm}/s{s}"; lab_dir = f"/storage/dd25007/phaseQ_ckpt/{arm[2:]}_s{s}/labels" if q else f"{run}/state_save"
         if only and name not in only: continue
         if name in out and not only: continue
         if not os.path.exists(f"{run}/run.done") or open(f"{run}/run.done").read().strip() != "FINISHED": continue
@@ -49,7 +51,7 @@ for arm in ARMS:
                 if m: stat[int(m.group(1))] = (int(m.group(2)), int(m.group(3)))
         r = {"epochs": {}, "gate_fail": []}
         for e in range(50):
-            lab = np.load(f"{run}/state_save/epoch{e}_labels_post.npy").astype(np.int64); assert len(lab) == 20565
+            lab = np.load(f"{lab_dir}/epoch{e}_labels_post.npy").astype(np.int64); assert len(lab) == 20565
             sz = np.bincount(np.unique(lab, return_inverse=True)[1])
             if e in stat and (int((sz > 1).sum()), int((sz == 1).sum())) != stat[e]: r["gate_fail"].append(e)
             r["epochs"][e] = scope(lab)

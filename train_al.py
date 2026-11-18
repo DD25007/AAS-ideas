@@ -82,6 +82,11 @@ def get_data(name, data_dir, subset="combined", split_seed=0, partition_seed=102
     return dataset
 
 
+# [train-input] Phase R: Resize kwargs of the train and cluster-feature transforms. Default = the original bicubic (PIL BICUBIC = 3);
+# --train-input sq224 switches to torchvision's default, i.e. exactly the interpolation of the evaluation transform (dataset.test_transform: T.Resize(size=(224, 224)))
+_RESIZE_KW = {"interpolation": 3}
+
+
 def get_train_loader(
     args,
     dataset,
@@ -97,7 +102,7 @@ def get_train_loader(
     normalizer = T.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
     train_transformer = T.Compose(
         [
-            T.Resize((height, width), interpolation=3),
+            T.Resize((height, width), **_RESIZE_KW),
             T.RandomHorizontalFlip(p=0.5),
             T.Pad(10),
             T.RandomCrop((height, width)),
@@ -136,7 +141,7 @@ def get_test_loader(dataset, height, width, batch_size, workers, testset=None):
     normalizer = T.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
 
     test_transformer = T.Compose(
-        [T.Resize((height, width), interpolation=3), T.ToTensor(), normalizer]
+        [T.Resize((height, width), **_RESIZE_KW), T.ToTensor(), normalizer]
     )
 
     if testset is None:
@@ -220,6 +225,9 @@ def main():
         parser.error("--stop-after-epoch must satisfy 0 <= N < --epochs")
 
     _merge.check_args(args, parser)  # [merge-oracle] no-op unless one of its flags is given
+    if args.train_input == "sq224":  # [train-input] Phase R (default off): the train and cluster-feature transforms at 224x224 with the evaluation's interpolation
+        args.height, args.width = 224, 224
+        _RESIZE_KW.clear()
     if args.seed is not None:
         random.seed(args.seed)
         np.random.seed(args.seed)
@@ -268,6 +276,9 @@ def main_worker(args):
     dataset = get_data(
         args.dataset, args.data_dir, args.subset, args.split_seed, args.partition_seed
     )
+    if args.train_input == "sq224":
+        print("[train-input] sq224: train and cluster-feature Resize =", T.Resize((args.height, args.width), **_RESIZE_KW),
+              "| evaluation (dataset.test_transform) =", dataset.test_transform, flush=True)
     test_loader = get_test_loader(
         dataset, args.height, args.width, args.batch_size, args.workers
     )
@@ -1164,6 +1175,12 @@ if __name__ == "__main__":
         help="off | oracle20 | centroid20 | dino20 | fuse_u | fuse_sel: extra human questions about pairs of pseudo-label units at the AL cycles in --merge-cycles "
         "(infra/merge_oracle.py, infra/merge_fuse.py); oracle20 orders with GT (upper bound), the others only answer with GT",
     )
+    parser.add_argument("--train-input", type=str, default=None, choices=["sq224"],
+                        help="Phase R (default off = 256x128 bicubic, --height/--width): sq224 = train and cluster-feature images resized to 224x224 with the evaluation's interpolation (torchvision default), "
+                             "all other augmentation unchanged (idea-2 b10 'R50sq' used --input-size 224 224 = the same size with bicubic)")
+    parser.add_argument("--merge-round-shares", type=str, default=None, metavar="A,B,C,D",
+                        help="Phase R (default off): share of Q asked in each merge round (comma list of decimals/fractions summing to 1, one per merge round); Q = --consam-cycle0-cut; "
+                             "largest-remainder rounding, ties to the earlier round; 0.25,0.25,0.25,0.25 gives exactly Q//4 (+1 for the first Q%%4 rounds) = Phase W's Q30 list. Sets --merge-q-list (exclusive with it)")
     parser.add_argument("--merge-routing", type=str, default="off", help="off | yield: number of merge questions per cycle by yield (infra/merge_fuse.py; needs fuse_u|fuse_sel and --human-pair-cap)")
     parser.add_argument("--merge-order", type=str, default="p", help="p | macro_norm (Phase CR-E; needs a fuse mode): from merge cycle 2 on, ask the candidate pair with the largest P*|comp(A)|*|comp(B)|/M_d next (infra/merge_fuse.py)")
     parser.add_argument("--merge-lf", type=str, default=None, metavar="DIR", help="fuse modes (Phase V1; default off): 8th scorer feature log1p(RANSAC inliers) of the units' medoid image pair (LF0 matcher); DIR = image-pair cache (infra/lf_feature.py)")

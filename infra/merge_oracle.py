@@ -38,6 +38,17 @@ def _ints(spec):
     return [int(x) for x in str(spec).split(",") if x.strip() != ""]
 
 
+def split_by_shares(total, shares):
+    """Phase R: split `total` questions over the rounds by `shares` (Fractions summing to 1): floors, then the remainder one question at a time to the largest fractional parts, ties to the earlier round.
+    For equal shares of 1/k this is total//k (+1 for the first total%k rounds), i.e. Phase Q / W's rule exactly."""
+    fl = [(total * f).__floor__() for f in shares]; rem = total - sum(fl)
+    order = sorted(range(len(shares)), key=lambda i: (-(total * shares[i] - fl[i]), i))
+    for i in order[:rem]:
+        fl[i] += 1
+    assert sum(fl) == total
+    return fl
+
+
 def merge_epochs(args):
     if getattr(args, "merge_queries", "off") == "off":
         return set()
@@ -68,7 +79,7 @@ def active(args, epoch):
 
 def any_flag(args):
     return (getattr(args, "merge_queries", "off") != "off" or getattr(args, "consam_cycle0_cut", 0)
-            or getattr(args, "human_pair_cap", None) is not None)
+            or getattr(args, "human_pair_cap", None) is not None or getattr(args, "merge_round_shares", None) not in (None, ""))
 
 
 def check_args(args, parser):
@@ -94,6 +105,24 @@ def check_args(args, parser):
         parser.error("--merge-routing must be off|yield")
     if getattr(args, "merge_routing", "off") == "yield" and (args.merge_queries not in ("fuse_u", "fuse_sel") or args.human_pair_cap is None):
         parser.error("--merge-routing yield needs --merge-queries fuse_u|fuse_sel and --human-pair-cap")
+    if getattr(args, "merge_round_shares", None) not in (None, ""):      # Phase R: shares -> --merge-q-list (every downstream path is then the Phase W one)
+        from fractions import Fraction
+        if args.merge_queries not in ("fuse_u", "fuse_sel"):
+            parser.error("--merge-round-shares needs --merge-queries fuse_u|fuse_sel")
+        if getattr(args, "merge_q_list", None):
+            parser.error("--merge-round-shares is exclusive with --merge-q-list")
+        if not args.consam_cycle0_cut:
+            parser.error("--merge-round-shares needs --consam-cycle0-cut Q (Q = the total number of merge questions = the cut)")
+        try:
+            shares = [Fraction(x.strip()) for x in str(args.merge_round_shares).split(",")]
+        except (ValueError, ZeroDivisionError):
+            parser.error("--merge-round-shares must be a comma list of decimals or fractions")
+        if any(f < 0 for f in shares) or sum(shares) != 1:
+            parser.error("--merge-round-shares must be >= 0 and sum to 1")
+        if len(shares) != len(merge_epochs(args)):
+            parser.error("--merge-round-shares needs one share per merge round")
+        args.merge_q_list = ",".join(str(q) for q in split_by_shares(int(args.consam_cycle0_cut), shares))
+        print("[merge-round-shares]", json.dumps({"shares": [str(f) for f in shares], "Q": int(args.consam_cycle0_cut), "merge_q_list": args.merge_q_list}), flush=True)
     wflags = [f for f in ("merge_epochs", "merge_q_list", "merge_warmup", "merge_refit") if getattr(args, f, None) not in (None, "")]
     if wflags:                                               # Phase W flags: fuse modes, plain order, no routing, no LF
         if args.merge_queries not in ("fuse_u", "fuse_sel") or getattr(args, "merge_routing", "off") != "off" or getattr(args, "merge_order", "p") != "p" or getattr(args, "merge_lf", None):

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Phase UB scheduler (detached daemon; nobody polls it).  Reads <UB>/sched/jobs.json (a list of job specs, see make_jobs.py), launches each job whose dependencies are FINISHED on a card that satisfies the owner's
-GPU rule at that moment (tools/partner_ub/gpu_rule.py: < 3 family jobs on the card, free - job peak >= 2 GiB, 1,500 s since the last launch on that card), best fit first, by starting
+GPU rule at that moment (tools/partner_ub/gpu_rule.py: < 3 family jobs on the card, free - job peak >= 2 GiB, 1,500 s since the last launch on that card), best fit first, heavy jobs (largest peak) tried before light ones, none blocks another, by starting
 tools/partner_ub/run_job.py (which keeps the claim for the run's lifetime, retries crashed attempts, runs eval_external and the backup).  Restart-safe: a job whose run.done says FINISHED is done, one whose
 wrapper pid (state) is alive is adopted.  It kills nothing.  A job that ends GAVE_UP / EXIT0_NO_CKPT / POST_FAILED is recorded and its dependents are not launched.
 usage: sched.py [--jobs FILE] [--dry]   state: <UB>/sched/state.json   log: <UB>/sched/sched.log   stop flag: <UB>/sched/STOP (checked each loop; running jobs continue)"""
@@ -29,7 +29,7 @@ def main():
     while True:
         if os.path.exists(f"{SD}/STOP"): log("STOP flag: exiting (running jobs continue)"); break
         jobs = json.load(open(a.jobs)); by = {j["name"]: j for j in jobs}; pending = 0; cache = {}
-        for j in jobs:
+        for j in sorted(jobs, key=lambda x: -x["peak"]):        # heavy jobs first (stable: list order among equal peaks); a job that does not fit is skipped, so a light job never waits behind a heavy one
             v = verdict(j); L = st["launched"].get(j["name"])
             if v and v.startswith("FINISHED"): continue
             if v in ("GAVE_UP", "EXIT0_NO_CKPT") and not (L and alive(L["pid"])): continue

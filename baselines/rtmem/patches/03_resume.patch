@@ -1,0 +1,31 @@
+--- a/examples/RTMem_train_usl.py
++++ b/examples/RTMem_train_usl.py
+@@ -222,7 +222,10 @@
+     memory_instance.features = F.normalize(features, dim=1).cuda()
+     del features
+     #########################################
+-    for epoch in range(args.epochs):
++    hook = UB.make_hook(args, args.epochs, args.eps, args.k1, args.k2)  # Phase UB
++    start_epoch, _ex = UB.load_resume(args, args.epochs, dict(model=model, optimizer=optimizer, lr_scheduler=lr_scheduler), hook)
++    if _ex: memory_instance.features = _ex['instance_features'].cuda()
++    for epoch in range(start_epoch, args.epochs):
+ 
+         # generate new dataset and calculate cluster centers
+         @torch.no_grad()
+@@ -259,7 +262,7 @@
+             features = torch.cat([features[f].unsqueeze(0) for f, _, _ in sorted(dataset.train)], 0)
+             rerank_dist = compute_jaccard_distance(features, k1=args.k1, k2=args.k2)
+ 
+-            if epoch == 0:
++            if epoch == start_epoch:
+                 # DBSCAN cluster
+                 eps = args.eps
+                 print('Clustering criterion: eps: {:.3f}'.format(eps))
+@@ -318,6 +321,7 @@
+                       print_freq=args.print_freq, train_iters=len(train_loader_label))
+ 
+         lr_scheduler.step()
++        UB.save_resume(args, epoch, args.epochs, dict(model=model, optimizer=optimizer, lr_scheduler=lr_scheduler), hook, extra=dict(instance_features=memory_instance.features.detach().cpu()))
+     start_time = time.monotonic()
+ 
+     # Phase UB: the final-epoch model is the result (no best-on-test selection)

@@ -22,6 +22,13 @@ class Stager:
         assert c == n, f"{rel}: expected {n} match(es), found {c} for:\n{old[:200]}"
         open(p, "w").write(t.replace(old, new))
 
+    def edit_re(self, rel, pattern, new, n=1):
+        """regex edit (DOTALL), for blocks whose whitespace is irregular; must match exactly n times"""
+        import re
+        p = os.path.join(self.work, rel); t = open(p).read(); c = len(re.findall(pattern, t, flags=re.S))
+        assert c == n, f"{rel}: expected {n} regex match(es), found {c} for: {pattern[:200]}"
+        open(p, "w").write(re.sub(pattern, lambda m: new, t, flags=re.S))
+
     def write(self, rel, text):
         p = os.path.join(self.work, rel); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, "w").write(text)
 

@@ -1,0 +1,11 @@
+--- a/CCC/main.py
++++ b/CCC/main.py
+@@ -244,6 +244,8 @@
+     _parser = config()
+     UB.add_args(_parser)  # Phase UB
+     args = _parser.parse_args()
++    if args.train_input == 'sq224':  # Phase UB: 3C's Resize([h, w]) already uses torchvision's default interpolation
++        args.height, args.width = 224, 224
+     if args.no_jaccard:
+         del args.jaccard_k1
+         del args.jaccard_k2

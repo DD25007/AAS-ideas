@@ -1,0 +1,71 @@
+--- a/examples/Purification_train_usl_teacher.py
++++ b/examples/Purification_train_usl_teacher.py
+@@ -149,12 +149,14 @@
+     optimizer = torch.optim.Adam(params, lr=args.lr, weight_decay=args.weight_decay)
+ 
+     lr_scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=args.step_size, gamma=0.1)
++    hook = UB.make_hook(args, args.epochs, args.eps, args.k1, args.k2)  # Phase UB
++    start_epoch, _ = UB.load_resume(args, args.epochs, dict(model=model, optimizer=optimizer, lr_scheduler=lr_scheduler), hook)
+ 
+     # Trainer
+ 
+     trainer = Trainer_teacher(model)
+ 
+-    for epoch in range(args.epochs):
++    for epoch in range(start_epoch, args.epochs):
+         with torch.no_grad():
+             print('==> Create pseudo labels for unlabeled data')
+             cluster_loader = get_test_loader(dataset, args.height, args.width,
+@@ -176,7 +178,7 @@
+             rerank_dist = (1.0-args.lambda1*2)*rerank_dist + args.lambda1*rerank_dist_up + args.lambda1*rerank_dist_down
+ 
+ 
+-            if epoch == 0:
++            if epoch == start_epoch:
+                 # DBSCAN cluster
+                 eps = args.eps
+                 print('Clustering criterion: eps: {:.3f}'.format(eps))
+@@ -242,6 +244,7 @@
+                       print_freq=args.print_freq, train_iters=len(train_loader))
+ 
+         lr_scheduler.step()
++        UB.save_resume(args, epoch, args.epochs, dict(model=model, optimizer=optimizer, lr_scheduler=lr_scheduler), hook)
+ 
+     # Phase UB: the final-epoch model is the result (no best-on-test selection)
+     torch.save({'state_dict': model.state_dict(), 'epoch': args.epochs}, osp.join(args.logs_dir, 'checkpoint_final.pth.tar'))
+--- a/examples/Purification_train_usl.py
++++ b/examples/Purification_train_usl.py
+@@ -157,12 +157,15 @@
+     optimizer = torch.optim.Adam(params, lr=args.lr, weight_decay=args.weight_decay)
+ 
+     lr_scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=args.step_size, gamma=0.1)
++    hook = UB.make_hook(args, args.epochs, args.eps, args.k1, args.k2)  # Phase UB
++    _st, _ex = UB.load_resume(args, args.epochs, dict(model=model, optimizer=optimizer, lr_scheduler=lr_scheduler), hook)
++    start_epoch = -1 if _ex is None else _st  # Phase UB: the student's first epoch is -1 (clustering with the teacher)
+ 
+     # Trainer
+     model_teacher.train()
+     trainer = Trainer(model, model_teacher)
+ 
+-    for epoch in range(-1, args.epochs):
++    for epoch in range(start_epoch, args.epochs):
+         with torch.no_grad():
+             print('==> Create pseudo labels for unlabeled data')
+             cluster_loader = get_test_loader(dataset, args.height, args.width,
+@@ -186,7 +189,7 @@
+             rerank_dist = (1.0-args.lambda1*2)*rerank_dist + args.lambda1*rerank_dist_up + args.lambda1*rerank_dist_down
+ 
+ 
+-            if epoch == -1:
++            if epoch == start_epoch:
+                 # DBSCAN cluster
+                 eps = args.eps
+                 print('Clustering criterion: eps: {:.3f}'.format(eps))
+@@ -252,6 +255,7 @@
+                       print_freq=args.print_freq, train_iters=len(train_loader))
+ 
+         lr_scheduler.step()
++        UB.save_resume(args, epoch, args.epochs, dict(model=model, optimizer=optimizer, lr_scheduler=lr_scheduler), hook)
+ 
+     # Phase UB: the final-epoch model is the result (no best-on-test selection)
+     torch.save({'state_dict': model.state_dict(), 'epoch': args.epochs}, osp.join(args.logs_dir, 'checkpoint_final.pth.tar'))

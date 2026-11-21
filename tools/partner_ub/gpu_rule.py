@@ -58,6 +58,10 @@ def add_claim(pid, job, card):
     d = json.load(open(SETTLE_FILE)) if os.path.exists(SETTLE_FILE) else {}; d[str(card)] = time.time(); json.dump(d, open(SETTLE_FILE, "w"))
 
 
+def mark_launch(card):
+    d = json.load(open(SETTLE_FILE)) if os.path.exists(SETTLE_FILE) else {}; d[str(card)] = time.time(); json.dump(d, open(SETTLE_FILE, "w"))
+
+
 def family_counts(mine):
     T = procs(); cnt = {}; mine_pids = {c["pid"] for c in mine}
     for c in mine: cnt[c["card"]] = cnt.get(c["card"], 0) + 1

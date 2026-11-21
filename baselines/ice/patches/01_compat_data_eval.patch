@@ -1,0 +1,69 @@
+--- a/examples/unsupervised_train.py
++++ b/examples/unsupervised_train.py
+@@ -26,14 +26,14 @@
+ from ice.utils.serialization import load_checkpoint, save_checkpoint, copy_state_dict
+ from ice.utils.faiss_rerank import compute_jaccard_distance
+ from ice.utils.lr_scheduler import WarmupMultiStepLR
++import ub_common as UB  # Phase UB
+ 
+ start_epoch = best_mAP = 0
+ 
+ 
+ def get_data(name, data_dir):
+-    root = osp.join(data_dir, name)
+-    dataset = datasets.create(name, root)
+-    return dataset
++    # Phase UB: WildlifeReID-10k through our repo's own split code (pool = train, camera id 0 for every image)
++    return UB.wr10k()
+ 
+ 
+ def get_train_loader(dataset, height, width, batch_size, workers,
+@@ -131,7 +131,7 @@
+     # Create data loaders
+     iters = args.iters if (args.iters>0) else None
+     dataset_target = get_data(args.dataset_target, args.data_dir)
+-    test_loader_target = get_test_loader(dataset_target, args.height, args.width, 256, args.workers)
++    # Phase UB: no in-training evaluation (tools/partner_ub/eval_external.py evaluates the final checkpoint)
+ 
+     # Create model
+     model_1, model_1_ema = create_model(args)
+@@ -146,9 +146,6 @@
+ 
+     lr_scheduler = WarmupMultiStepLR(optimizer, args.milestones, gamma=1, warmup_factor=0.1,
+                                      warmup_iters=args.warmup_step)
+-
+-    # Evaluator
+-    evaluator_1_ema = Evaluator(model_1_ema)
+ 
+     for epoch in range(args.epochs):
+ 
+@@ -224,19 +221,8 @@
+ 
+         lr_scheduler.step()
+ 
+-        if (epoch+1)%args.eval_step==0:
+-            cmc, mAP_1 = evaluator_1_ema.evaluate(test_loader_target, dataset_target.query, dataset_target.gallery, cmc_flag=True)
+-            is_best = mAP_1 > best_mAP
+-            best_mAP = max(mAP_1, best_mAP)
+-            save_checkpoint({
+-                'state_dict': model_1_ema.state_dict(),
+-                'epoch': epoch + 1,
+-                'best_mAP': best_mAP,
+-            }, is_best, fpath=osp.join(args.logs_dir, args.dataset_target+'_unsupervised','checkpoint.pth.tar'))
+-
+-    checkpoint = load_checkpoint(osp.join(args.logs_dir, args.dataset_target+'_unsupervised', 'model_best.pth.tar'))
+-    model_1_ema.load_state_dict(checkpoint['state_dict'])
+-    evaluator_1_ema.evaluate(test_loader_target, dataset_target.query, dataset_target.gallery, cmc_flag=True)
++    # Phase UB: the final-epoch EMA model is the result (no best-on-test selection)
++    torch.save({'state_dict': model_1_ema.state_dict(), 'epoch': args.epochs}, osp.join(args.logs_dir, 'checkpoint_final.pth.tar'))
+ 
+ if __name__ == '__main__':
+     parser = argparse.ArgumentParser(description="Moco Training")
+@@ -292,6 +278,7 @@
+     parser.add_argument('--init', type=str,
+                         default='',
+                         metavar='PATH')
++    UB.add_args(parser)
+     end = time.time()
+     main()
+     print('Time used: {}'.format(time.time()-end))

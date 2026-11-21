@@ -1,0 +1,18 @@
+--- a/examples/RTMem_train_usl.py
++++ b/examples/RTMem_train_usl.py
+@@ -270,6 +270,7 @@
+ 
+             # select & cluster images as training set of this epochs
+             pseudo_labels = cluster.fit_predict(rerank_dist)
++            pseudo_labels = UB.apply_hook(hook, args, epoch, features, pseudo_labels, rerank_dist)  # Phase UB: the AL hook (off = unchanged labels)
+             num_cluster = len(set(pseudo_labels)) - (1 if -1 in pseudo_labels else 0)
+             cluster_features = generate_cluster_features(pseudo_labels, features)
+ 
+@@ -326,6 +327,7 @@
+ 
+     # Phase UB: the final-epoch model is the result (no best-on-test selection)
+     torch.save({'state_dict': model.state_dict(), 'epoch': args.epochs}, osp.join(args.logs_dir, 'checkpoint_final.pth.tar'))
++    UB.finish_hook(hook, args)  # Phase UB: the hook closes its record
+ 
+     end_time = time.monotonic()
+     print('Total running time: ', timedelta(seconds=end_time - start_time))

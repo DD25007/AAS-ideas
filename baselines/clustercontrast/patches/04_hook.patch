@@ -8,3 +8,11 @@
              num_cluster = len(set(pseudo_labels)) - (1 if -1 in pseudo_labels else 0)
  
              # print("epoch: {} \n pseudo_labels: {}".format(epoch, pseudo_labels.tolist()[:100]))
+@@ -216,6 +217,7 @@
+ 
+     # Phase UB: the final-epoch model is the result (no best-on-test selection)
+     torch.save({'state_dict': model.state_dict(), 'epoch': args.epochs}, osp.join(args.logs_dir, 'checkpoint_final.pth.tar'))
++    UB.finish_hook(hook, args)  # Phase UB: the hook closes its record
+ 
+     end_time = time.monotonic()
+     print('Total running time: ', timedelta(seconds=end_time - start_time))

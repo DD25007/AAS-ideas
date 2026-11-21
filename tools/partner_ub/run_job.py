@@ -37,6 +37,7 @@ class Run:
                                        TMPDIR="/storage/dd25007/phaseUB_tmp", TORCH_HOME="/bhallukah/dd25007/phaseV/cache/torch", HF_HUB_OFFLINE="1",
                                        PYTHONPATH=f"{self.tree}:{self.tree}/tools/partner_ub:" + e.get("PYTHONPATH", ""), RUN_MEMLOG=f"{self.out}/memlog.json")
         if self.a.base == "spcl": e.update(OOM_GUARD="1", OOM_GUARD_BALLAST_GB="14")
+        if self.a.base == "threec": e.update(UB_NO_SCRIPT_DIR="1")
         os.makedirs(e["TMPDIR"], exist_ok=True); return e
 
     def hook_flags(self):
@@ -62,12 +63,15 @@ class Run:
         flags = B["flags"].split() + (B.get("flags_student", "").split() if stage == "student" else [])
         epf = B.get("epochs_flag", "--epochs")
         if self.smoke: flags += [epf, str(self.smoke[0]), "--iters", str(self.smoke[1])] if a.base != "threec" else [epf, str(self.smoke[0]), "--iters", str(self.smoke[1])]
-        hook = ["--ub-hook", a.mode if (stage != "student") else a.mode, "--ub-eps", str(B["eps"]), "--ub-run-dir", sd, "--ub-resume", "latest"]
-        hf = self.hook_flags()
+        mode = a.mode
+        if stage == "student" and a.mode in ("aas", "q30"): mode = "aas_frozen"          # PurificationReID: questions only in the teacher stage, the student applies the teacher's constraints
+        hook = ["--ub-hook", mode, "--ub-eps", str(B["eps"]), "--ub-run-dir", sd, "--ub-resume", "latest"]
+        if mode == "aas_frozen": hook += ["--ub-constraints", f"{self.out}/stage_teacher/constraints.json"]
+        hf = self.hook_flags() if stage != "student" else ""
         if hf: hook += ["--ub-hook-flags", hf]
         if self.smoke and self.a.smoke_cycle: hook += ["--ub-cycle-epochs", self.a.smoke_cycle]
         seedf = ["--seed", str(a.seed)]
-        logf = ["--log-dir", logs] if a.base == "threec" else ["--logs-dir", logs]
+        logf = ["--log-dir", logs, "--ckpt-dir", logs] if a.base == "threec" else ["--logs-dir", logs]
         if a.base == "purification" and stage == "student": flags += ["--teacher-path", f"{self.out}/stage_teacher/logs/checkpoint_final.pth.tar"]
         return [PY, "-u", f"{self.tree}/tools/partner_ub/run_base.py", f"{build}/{script}", *flags, *size, *seedf, *logf, *hook], build
 

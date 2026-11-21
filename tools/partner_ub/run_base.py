@@ -9,6 +9,8 @@ if __name__ == "__main__":
     mp.set_start_method("forkserver", force=True)
     spec = importlib.util.spec_from_file_location("tfs", os.path.join(ROOT, "scripts", "train_forkserver.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
     if os.environ.get("RUN_MEMLOG"): m._start_memlog(os.environ["RUN_MEMLOG"])
-    script = os.path.abspath(sys.argv[1]); sys.path.insert(0, os.path.dirname(script)); sys.path.insert(0, os.getcwd())
+    script = os.path.abspath(sys.argv[1])
+    if os.environ.get("UB_NO_SCRIPT_DIR") != "1": sys.path.insert(0, os.path.dirname(script))      # 3C: its modules are package-qualified (patch 01); the script dir holds a `utils` package that would shadow our utils.py
+    sys.path.insert(0, os.getcwd())
     sys.argv = [script] + sys.argv[2:]
     runpy.run_path(script, run_name="__main__")

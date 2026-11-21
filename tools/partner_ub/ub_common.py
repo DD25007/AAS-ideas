@@ -40,11 +40,13 @@ def wr10k(): return WR10k()
 def add_args(parser):
     g = parser.add_argument_group("Phase UB")
     g.add_argument("--train-input", type=str, default=None, choices=["sq224"], help="sq224: train and cluster at 224x224 with the evaluation's resize (default: the base's own)")
-    g.add_argument("--ub-hook", type=str, default="off", choices=["off", "aas", "q30", "gt"])
+    g.add_argument("--ub-hook", type=str, default="off", choices=["off", "aas", "q30", "gt", "aas_frozen"])
     g.add_argument("--ub-hook-flags", type=str, default="", help="extra train_al.py-style flags for the hook (merge / cap flags of Q30), one string")
     g.add_argument("--ub-run-dir", type=str, default=None, help="run directory: labels/, questions via the hook's logs_dir, resume/")
     g.add_argument("--ub-resume", type=str, default=None, help="resume file (or 'latest' = <run>/resume/resume_latest.pth when it exists)")
     g.add_argument("--ub-eps", type=float, default=None, help="the base's DBSCAN eps handed to the hook (default: the base's own --eps)")
+    g.add_argument("--ub-constraints", type=str, default=None, help="aas_frozen (PurificationReID student): the teacher's final ML/CL constraints file (written by the aas / q30 hook at the end of training)")
+    g.add_argument("--ub-k", type=str, default="labelfree", choices=["labelfree", "oracle"], help="3C only: the number of clusters HDC is asked for. labelfree = number of DBSCAN clusters (eps 0.6, min_samples 4) on the Jaccard-re-ranked distance of the epoch; oracle = the true K of the pool (1,488; uses label information; descriptive arm only)")
     g.add_argument("--ub-exit-after-epoch", type=int, default=None, help="smoke: exit(0) at the end of this epoch (after the resume file is written)")
     g.add_argument("--ub-cycle-epochs", type=str, default=None, help="smoke only: AL cycle epochs of the hook as a comma list (default round(k E/5))")
     return parser
@@ -64,6 +66,8 @@ def make_hook(args, epochs, eps, rerank_k1=30, rerank_k2=6):
     from al_hook import make_hook as mk
     mode = args.ub_hook
     if mode in ("off", "gt"): return mk(mode)
+    if mode == "aas_frozen":
+        return mk(mode, eps=(args.ub_eps if args.ub_eps is not None else eps), epochs=epochs, logs_dir=f"{args.ub_run_dir}/logs_hook", k1=rerank_k1, k2=rerank_k2, constraints=args.ub_constraints)
     run = args.ub_run_dir; flags = args.ub_hook_flags.split() if args.ub_hook_flags else []
     es = None
     if getattr(args, "ub_cycle_epochs", None):          # smoke only: cycles at the listed epochs (a uniform step), e.g. "0,1" -> eval_step 1
@@ -86,6 +90,30 @@ def apply_hook(hook, args, epoch, features, labels, rerank_dist=None):
     n_cl = len(set(out.tolist()) - {-1}); n_un = int((out == -1).sum())
     print(f"[ub-labels] epoch {epoch}: mode {args.ub_hook}: {n_cl} clusters, {n_un} un-clustered, {len(out) - n_un} images trained on", flush=True)
     return out
+
+
+def hdc_k(args, epoch, rerank_dist):
+    """3C: K for this epoch's HDC (patches/04_hook).  labelfree: reads ONLY the re-ranked distance matrix of the epoch (no label of any kind): K = number of clusters (noise excluded) of DBSCAN(eps 0.6,
+    min_samples 4, precomputed).  oracle: the true number of pool identities (reads the ground truth; the 'oracle-K' arm, descriptive, outside every reading).  K is logged per epoch."""
+    if args.ub_k == "oracle":
+        import wr10k_split as W
+        ds = W.load_ours(); K = len(set(pid for _, pid, _ in ds.train))
+    else:
+        from sklearn.cluster import DBSCAN
+        ids = DBSCAN(eps=0.6, min_samples=4, metric="precomputed", n_jobs=-1).fit_predict(np.asarray(rerank_dist))
+        K = len(set(ids.tolist()) - {-1})
+    assert K >= 2, f"K estimate {K}"
+    print(f"[3c-K] epoch {epoch}: K={K} ({args.ub_k})", flush=True)
+    if args.ub_run_dir:
+        f = f"{args.ub_run_dir}/K_per_epoch.json"; d = json.load(open(f)) if os.path.exists(f) else {}; d[str(epoch)] = dict(K=int(K), rule=args.ub_k); json.dump(d, open(f, "w"))
+    return int(K)
+
+
+def finish_hook(hook, args):
+    """end of training: the hook writes its final constraints (the PurificationReID student reads them) and closes its record"""
+    if hook is None: return
+    hook.finish()
+    if hasattr(hook, "write_constraints"): hook.write_constraints(f"{args.ub_run_dir}/constraints.json")
 
 
 # ------------------------------------------------------------------ resume

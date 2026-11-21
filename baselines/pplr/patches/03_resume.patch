@@ -1,0 +1,28 @@
+--- a/examples/train_pplr.py
++++ b/examples/train_pplr.py
+@@ -170,12 +170,15 @@
+     lr_scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=args.step_size, gamma=0.1)
+ 
+     score_log = torch.FloatTensor([])
+-    for epoch in range(args.epochs):
++    hook = UB.make_hook(args, args.epochs, args.eps, 30, 6)  # Phase UB
++    start_epoch, _ex = UB.load_resume(args, args.epochs, dict(model=model, optimizer=optimizer, lr_scheduler=lr_scheduler), hook)
++    if _ex: score_log = _ex['score_log']
++    for epoch in range(start_epoch, args.epochs):
+         features_g, features_p, _ = extract_all_features(model, cluster_loader)
+         features_g = torch.cat([features_g[f].unsqueeze(0) for f, _, _ in sorted(dataset.train)], 0)
+         features_p = torch.cat([features_p[f].unsqueeze(0) for f, _, _ in sorted(dataset.train)], 0)
+ 
+-        if epoch == 0:
++        if epoch == start_epoch:
+             cluster = DBSCAN(eps=args.eps, min_samples=4, metric='precomputed', n_jobs=8)
+ 
+         # assign pseudo-labels
+@@ -233,6 +236,7 @@
+ 
+         trainer.train(epoch, train_loader, optimizer, print_freq=args.print_freq, train_iters=len(train_loader))
+         lr_scheduler.step()
++        UB.save_resume(args, epoch, args.epochs, dict(model=model, optimizer=optimizer, lr_scheduler=lr_scheduler), hook, extra=dict(score_log=score_log))
+ 
+     # Phase UB: the final-epoch model is the result (no best-on-test selection)
+     torch.save({'state_dict': model.state_dict(), 'epoch': args.epochs}, osp.join(args.logs_dir, 'checkpoint_final.pth.tar'))

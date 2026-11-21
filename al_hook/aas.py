@@ -126,3 +126,17 @@ class AASHook:
 
     def finish(self):
         self.record.d["status"] = "finished"; self.record.flush()
+
+    def write_constraints(self, path):
+        """the final accumulated ML/CL pairs (all answers asked in this run), for a later stage that only applies them (PurificationReID's student)"""
+        json.dump(dict(ml=[(int(i), int(j)) for i, j in self.sampler.ml_pairs], cl=[(int(i), int(j)) for i, j in self.sampler.cl_pairs]), open(path, "w"))
+
+
+class AASFrozenHook(AASHook):
+    """mode `aas_frozen`: no new questions, ever; the accumulated constraints of an earlier stage (--ub-constraints) are applied by NP3 at every clustering (PurificationReID student stage)"""
+    mode = "aas_frozen"
+    def __init__(self, *, constraints, **cfg):
+        super().__init__(**cfg)
+        d = json.load(open(constraints)); self.sampler.set_constraints([tuple(p) for p in d["ml"]], [tuple(p) for p in d["cl"]]); self.ml, self.cl = self.sampler.ml_pairs, self.sampler.cl_pairs
+        print(f"[hook-aas_frozen] constraints loaded from {constraints}: ML {len(self.ml)} CL {len(self.cl)}", flush=True)
+    def is_cycle(self, epoch): return False

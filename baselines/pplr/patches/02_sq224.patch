@@ -1,0 +1,38 @@
+--- a/examples/train_pplr.py
++++ b/examples/train_pplr.py
+@@ -27,6 +27,7 @@
+ import ub_common as UB  # Phase UB
+ 
+ best_mAP = 0
++_RESIZE_KW = {'interpolation': 3}  # Phase UB: --train-input sq224 empties it (torchvision's default interpolation)
+ 
+ 
+ def get_data(name, data_dir):
+@@ -40,7 +41,7 @@
+     normalizer = T.Normalize(mean=[0.485, 0.456, 0.406],
+                              std=[0.229, 0.224, 0.225])
+     train_transformer = T.Compose([
+-             T.Resize((height, width), interpolation=3),
++             T.Resize((height, width), **_RESIZE_KW),
+              T.RandomHorizontalFlip(p=0.5),
+              T.Pad(10),
+              T.RandomCrop((height, width)),
+@@ -68,7 +69,7 @@
+                              std=[0.229, 0.224, 0.225])
+ 
+     test_transformer = T.Compose([
+-             T.Resize((height, width), interpolation=3),
++             T.Resize((height, width), **_RESIZE_KW),
+              T.ToTensor(),
+              normalizer
+          ])
+@@ -123,6 +124,9 @@
+ 
+ def main():
+     args = parser.parse_args()
++    if args.train_input == 'sq224':  # Phase UB
++        args.height, args.width = 224, 224
++        _RESIZE_KW.clear()
+ 
+     if args.seed is not None:
+         random.seed(args.seed)

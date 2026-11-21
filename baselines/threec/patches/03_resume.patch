@@ -1,0 +1,22 @@
+--- a/CCC/main.py
++++ b/CCC/main.py
+@@ -138,7 +138,9 @@
+     memory = MemoryTable(cluster=cluster, num_features=num_features,
+                          temp=args.cm_temperature, momentum=args.cm_momentum, mode=args.cm_mode)
+ 
+-    for i_epoch in range(args.num_epochs):
++    hook = UB.make_hook(args, args.num_epochs, args.dbscan_eps, args.jaccard_k1, args.jaccard_k2) if not args.no_jaccard else None  # Phase UB
++    start_epoch, _ = UB.load_resume(args, args.num_epochs, dict(model=model, optimizer=optimizer, scheduler=scheduler), hook)
++    for i_epoch in range(start_epoch, args.num_epochs):
+         if i_epoch < args.warmup_iters and load_warmup_ckpt and exist_warmup_ckpt:
+             continue
+         # Exact features
+@@ -233,6 +235,8 @@
+             logger_full.save(osp.join(warmup_ckpt_dir, 'full_version.txt'))
+             logger.save_config(osp.join(warmup_ckpt_dir, 'config.ini'))
+ 
++        UB.save_resume(args, i_epoch, args.num_epochs, dict(model=model, optimizer=optimizer, scheduler=scheduler), hook)
++
+     # Phase UB: the final-epoch model is the result (no best-on-test selection)
+     torch.save({'state_dict': model.state_dict(), 'epoch': args.num_epochs}, osp.join(args.ckpt_dir, 'checkpoint_final.pth.tar'))
+     print('Training complete')

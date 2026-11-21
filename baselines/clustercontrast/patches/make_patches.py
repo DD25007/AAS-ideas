@@ -54,5 +54,6 @@ S.commit("resume")
 
 # ---- 04
 S.edit(F, "            pseudo_labels = cluster.fit_predict(rerank_dist)\n", "            pseudo_labels = cluster.fit_predict(rerank_dist)\n            pseudo_labels = UB.apply_hook(hook, args, epoch, features, pseudo_labels, rerank_dist)  # Phase UB: the AL hook (off = unchanged labels)\n")
+S.edit(F, "    torch.save({'state_dict': model.state_dict(), 'epoch': args.epochs}, osp.join(args.logs_dir, 'checkpoint_final.pth.tar'))\n", "    torch.save({'state_dict': model.state_dict(), 'epoch': args.epochs}, osp.join(args.logs_dir, 'checkpoint_final.pth.tar'))\n" + '    UB.finish_hook(hook, args)  # Phase UB: the hook closes its record\n')
 S.commit("hook")
 print("patches written:", sorted(f for f in os.listdir(HERE) if f.endswith(".patch")))

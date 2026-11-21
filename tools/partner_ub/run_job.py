@@ -80,6 +80,7 @@ class Run:
         if hf: hook += ["--ub-hook-flags", hf]
         if self.smoke and self.a.smoke_cycle: hook += ["--ub-cycle-epochs", self.a.smoke_cycle]
         if a.loss_trace: hook += ["--ub-loss-trace", str(a.loss_trace)]
+        if getattr(a, "ub_k", "labelfree") != "labelfree" and a.base == "threec": hook += ["--ub-k", a.ub_k]
         if a.kill_after is not None: hook += ["--ub-exit-after-epoch", str(a.kill_after)]
         seedf = ["--seed", str(a.seed)]
         logf = ["--log-dir", logs, "--ckpt-dir", logs] if a.base == "threec" else ["--logs-dir", logs]
@@ -193,4 +194,5 @@ if __name__ == "__main__":
     ap.add_argument("--seed", type=int, required=True); ap.add_argument("--card", type=int, required=True); ap.add_argument("--tree", default=ROOT); ap.add_argument("--peak", type=int, default=20000)
     ap.add_argument("--smoke", default=None, help="EPOCHS:ITERS, a smoke run"); ap.add_argument("--smoke-cycle", default=None, help="smoke: hook cycle epochs, e.g. 0,1"); ap.add_argument("--out", default=None)
     ap.add_argument("--kill-after", type=int, default=None, help="smoke: simulated crash after this epoch (resume test)"); ap.add_argument("--variant", default="full", choices=["full", "nohook"]); ap.add_argument("--loss-trace", type=int, default=0); ap.add_argument("--no-post", action="store_true", help="smoke / gate runs that need no evaluation")
+    ap.add_argument("--ub-k", default="labelfree", choices=["labelfree", "oracle"], help="3C only: the oracle-K arm")
     a = ap.parse_args(); sys.exit(Run(a).go())

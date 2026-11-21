@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase UB: job lists for the scheduler (<UB>/sched/jobs.json).  usage: make_jobs.py smoke|hookoff|part1 [--write]
+"""Phase UB: job lists for the scheduler (<UB>/sched/jobs.json).  usage: make_jobs.py smoke|hookoff|part1|all [--write]   (all = smokes + hook-off gates + Part 1 + oracle-K + gt smokes -> sched/jobs_all.json; Part 2 is appended by auto_part2.py)
 smoke   : G-smoke, per base and recipe: `off` 2 epochs, `aas` 2 epochs (AL cycles moved to epochs 0 and 1), and the resume test (3 epochs, simulated crash after epoch 1, wrapper restarts from the resume file, finishes epoch 2)
 hookoff : G-hook-off, per base at 256x128: 1 epoch x 50 iterations, the first 50 losses recorded, three runs: the variant without the hook call site (A), with the hook in mode off, and A again (the spread of two identical runs)
 part1   : the Part 1 runs (every base alone, hook off, seeds 0-3, both recipes; sq224 first) + SpCL USL sq224 (our repo)"""
@@ -30,17 +30,30 @@ def hookoff():
     return L
 
 
+GATES = f"{J.UB}/gates"
+
+
+def gt_smoke():
+    """the answer-key arm (B-SKY, mode gt) has no other test before Part 2: one 2-epoch sq224 run per base, after everything else"""
+    return [dict(name=f"S_{b}_sq224_gt", part="gates", base=b, recipe="sq224", mode="gt", seed=0, peak=SMOKE_PEAK[b], smoke="2:20", prio=3, out=f"{J.UB}/gates/smoke/{b}/sq224/gt", no_post=True) for b in BASES]
+
+
 def part1():
+    """Part 1: every base alone, hook off, seeds 0-3, both recipes (sq224 first: prio 1, then 256x128: prio 2) + SpCL USL at sq224; a base's runs start only when gates/PASS_<base> exists.  Plus the 3C oracle-K arm."""
     L = []
-    for r in ("sq224", "256x128"):
+    for r, pr in (("sq224", 1), ("256x128", 2)):
         for s in SEEDS:
             for b in ["spcl"] * (r == "sq224") + BASES:
-                L.append(dict(name=f"P1_{b}_{r}_s{s}", part="part1", base=b, recipe=r, mode="off", seed=s, peak=(31016 if b == "spcl" else SMOKE_PEAK[b]), out=J.run_dir("part1", b, r, "off", s)))
+                L.append(dict(name=f"P1_{b}_{r}_s{s}", part="part1", base=b, recipe=r, mode="off", seed=s, peak=(31016 if b == "spcl" else SMOKE_PEAK[b]), prio=pr,
+                              requires=[f"{GATES}/PASS_{b}"] if b != "spcl" else [f"{GATES}/status/G-layout.pass"], out=J.run_dir("part1", b, r, "off", s)))
+    for s in SEEDS:
+        L.append(dict(name=f"P1K_threec_sq224_s{s}", part="part1k", base="threec", recipe="sq224", mode="off", seed=s, peak=SMOKE_PEAK["threec"], prio=2, ub_k="oracle", requires=[f"{GATES}/PASS_threec"],
+                      out=J.run_dir("part1k", "threec", "sq224", "off", s)))
     return L
 
 
 if __name__ == "__main__":
-    which = sys.argv[1]; L = dict(smoke=smoke, hookoff=hookoff, part1=part1)[which]()
+    which = sys.argv[1]; L = dict(smoke=smoke, hookoff=hookoff, part1=part1, all=lambda: smoke() + hookoff() + part1() + gt_smoke())[which]()
     print(len(L), "jobs")
     if "--write" in sys.argv:
         os.makedirs(f"{J.UB}/sched", exist_ok=True); json.dump(L, open(f"{J.UB}/sched/jobs_{which}.json", "w"), indent=1); print("written", f"{J.UB}/sched/jobs_{which}.json")

@@ -15,6 +15,26 @@ def log(*a):
     os.makedirs(SD, exist_ok=True); open(LOG, "a").write(now() + " " + " ".join(str(x) for x in a) + "\n")
 
 
+def effective_peak(j):
+    """a real run's peak is the base's measured smoke peak (gates/peaks.json, written by gate_check.py); smokes and gates use the spec's own number"""
+    if j["part"] != "gates" and j["base"] != "spcl":
+        try: return int(json.load(open(f"{J.UB}/gates/peaks.json"))[j["base"]])
+        except Exception: pass
+    return int(j["peak"])
+
+
+def side_jobs(last):
+    """CPU-only hand-offs run from the loop: the gate checker every 5 min, the Part 2 selection every 5 min (both idempotent)"""
+    if time.time() - last < 300: return last
+    env = dict(os.environ, PYTHONHASHSEED="0", HITL_GALLERY_CACHE="/storage/dd25007/AAS-ideas/.cache/gallery")
+    for tool in ("gate_check.py", "auto_part2.py"):
+        try:
+            r = subprocess.run([PY, f"{TREE}/tools/partner_ub/{tool}"], cwd=TREE, env=env, capture_output=True, text=True, timeout=1500)
+            if r.returncode: log(tool, "exit", r.returncode, (r.stdout + r.stderr)[-300:].replace("\n", " | "))
+        except Exception as e: log(tool, "failed", repr(e))
+    return time.time()
+
+
 def verdict(j):
     p = f"{j['out']}/run.done"; return open(p).read().strip() if os.path.exists(p) else None
 
@@ -25,28 +45,32 @@ def alive(pid):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--jobs", default=f"{SD}/jobs.json"); ap.add_argument("--dry", action="store_true"); a = ap.parse_args()
-    st = json.load(open(STATE)) if os.path.exists(STATE) else {"launched": {}}
+    st = json.load(open(STATE)) if os.path.exists(STATE) else {"launched": {}}; last_side = 0
     while True:
+        last_side = side_jobs(last_side)
         if os.path.exists(f"{SD}/STOP"): log("STOP flag: exiting (running jobs continue)"); break
         jobs = json.load(open(a.jobs)); by = {j["name"]: j for j in jobs}; pending = 0; cache = {}
-        for j in sorted(jobs, key=lambda x: -x["peak"]):        # heavy jobs first (stable: list order among equal peaks); a job that does not fit is skipped, so a light job never waits behind a heavy one
+        for j in sorted(jobs, key=lambda x: (x.get("prio", 0), -effective_peak(x))):        # heavy jobs first (stable: list order among equal peaks); a job that does not fit is skipped, so a light job never waits behind a heavy one
             v = verdict(j); L = st["launched"].get(j["name"])
             if v and v.startswith("FINISHED"): continue
             if v in ("GAVE_UP", "EXIT0_NO_CKPT") and not (L and alive(L["pid"])): continue
             if L and alive(L["pid"]): continue                          # running
             if any(not (verdict(by[d]) or "").startswith("FINISHED") for d in j.get("deps", [])): pending += 1; continue
             pending += 1
-            if j["peak"] not in cache: cache[j["peak"]] = G.eligible(j["peak"])            # one nvidia-smi / /proc pass per distinct peak and loop; dropped after a launch
-            el, info = cache[j["peak"]]
+            if any(not os.path.exists(p) for p in j.get("requires", [])): continue                  # a gate flag file (gates/PASS_<base>) that does not exist yet
+            pk = effective_peak(j)
+            if pk not in cache: cache[pk] = G.eligible(pk)            # one nvidia-smi / /proc pass per distinct peak and loop; dropped after a launch
+            el, info = cache[pk]
             if not el: continue
             card = el[0]
-            cmd = [PY, f"{TREE}/tools/partner_ub/run_job.py", "--part", j["part"], "--base", j["base"], "--recipe", j["recipe"], "--mode", j["mode"], "--seed", str(j["seed"]), "--card", str(card), "--peak", str(j["peak"]), "--tree", TREE, "--out", j["out"]]
+            cmd = [PY, f"{TREE}/tools/partner_ub/run_job.py", "--part", j["part"], "--base", j["base"], "--recipe", j["recipe"], "--mode", j["mode"], "--seed", str(j["seed"]), "--card", str(card), "--peak", str(pk), "--tree", TREE, "--out", j["out"]]
             if j.get("smoke"): cmd += ["--smoke", j["smoke"]]
             if j.get("smoke_cycle"): cmd += ["--smoke-cycle", j["smoke_cycle"]]
             for k, fl in (("variant", "--variant"), ("loss_trace", "--loss-trace"), ("kill_after", "--kill-after")):
                 if j.get(k) is not None: cmd += [fl, str(j[k])]
             if j.get("no_post"): cmd += ["--no-post"]
-            log("launch", j["name"], "card", card, "free", info["free"].get(card), "peak", j["peak"], " ".join(cmd[2:]))
+            if j.get("ub_k"): cmd += ["--ub-k", j["ub_k"]]
+            log("launch", j["name"], "card", card, "free", info["free"].get(card), "peak", pk, " ".join(cmd[2:]))
             if a.dry: continue
             os.makedirs(j["out"], exist_ok=True)
             p = subprocess.Popen(cmd, cwd=TREE, start_new_session=True, stdout=open(f"{j['out']}/wrapper.stdout", "ab"), stderr=subprocess.STDOUT)

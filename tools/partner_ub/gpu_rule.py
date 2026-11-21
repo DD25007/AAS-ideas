@@ -1,5 +1,5 @@
 """Phase UB: the owner's GPU rule as code (pattern of Phase MS0's ours/nod/launch/sched.py, read-only copy of its accounting ideas):
-  - at most MAXJOBS = 3 jobs per card across the whole AAS-ideas family: my live claims + every other live family training job on the card (python train_al.py / train_forkserver.py whose cwd is under
+  - at most MAXJOBS = 2 jobs per card across the whole AAS-ideas family: my live claims + every other live family training job on the card (python train_al.py / train_forkserver.py whose cwd is under
     /storage/dd25007/AAS-ideas* and whose CUDA_VISIBLE_DEVICES is the card, not a child of a counted job) + live claims of other phases (read only) + every distinct GPU compute process of this user (independent count);
   - launch only if, read from nvidia-smi immediately before the launch, free memory - peak >= 2 GiB;
   - after a launch on a card, that card is not considered again for SETTLE = 1,500 s;
@@ -7,7 +7,7 @@
 usage (CLI): gpu_rule.py eligible <peak_mib>        -> prints the eligible cards (free - peak >= 2048, < 3 jobs, settled), best fit first"""
 import os, sys, glob, json, time, subprocess, datetime
 UB = "/bhallukah/dd25007/phaseUB"; CLAIMS = f"{UB}/claims.txt"; SETTLE_FILE = f"{UB}/last_launch.json"
-MAXJOBS = 3; SETTLE = 1500; MARGIN = 2048
+MAXJOBS = 2; SETTLE = 1500; MARGIN = 2048      # owner, 21 Nov 2026 (after the prompt): at most 2 jobs per card (the prompt said 3)
 OUR_REPO_PEAK = 31016      # runs of our repo (Phase R deviation 10)
 
 

@@ -107,7 +107,11 @@ class Run:
         while True:
             ok, free, n = G.card_ok(self.a.card, self.a.peak)
             if ok: return free
-            self.w(f"gate: {what} waits, card {self.a.card} free {free} MiB, jobs {n}, peak rule {self.a.peak}"); time.sleep(120 if not self.smoke else 30)
+            self.w(f"gate: {what} waits, card {self.a.card} free {free} MiB, jobs {n}, peak rule {self.a.peak}")
+            el, _ = G.eligible(self.a.peak)                       # another card that satisfies the whole rule right now (incl. the 1,500 s wait): move there instead of waiting for other users to leave this one
+            if el:
+                self.w(f"gate: {what} moves from card {self.a.card} to card {el[0]} (the same rule holds there now)"); self.a.card = el[0]; G.mark_launch(el[0]); continue
+            time.sleep(120 if not self.smoke else 30)
 
     def run_group(self, cmd, cwd, logpath, label):
         free = self.wait_gate(label)

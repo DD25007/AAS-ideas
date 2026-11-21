@@ -60,6 +60,7 @@ def q30(a):
     hook = make_hook("q30", eps=0.6, epochs=50, logs_dir=f"{a.out}/hook_logs", extra_flags=flags)
     hook.sampler.set_constraints([tuple(map(int, p)) for p in dump["ml_before"]], [tuple(map(int, p)) for p in dump["cl_before"]]); hook.ml, hook.cl = hook.sampler.ml_pairs, hook.sampler.cl_pairs
     hook.mlcl_before = (int(cyc["ml_total"]), int(cyc["cl_total"]))                  # cumulative after cycle 0 = before the cycle-1 ConSam draw (train_al.py:469)
+    hook.record.cycle(10, hook.sampler, hook.ml, hook.cl)                             # the [record] cycle entry stage_ask would have written after the ConSam draw (the merge step updates it)
     out = hook.stage_merge(10, dump["pre_np3"].astype(np.int64), dump["post_np3_before"].astype(np.int64), torch.from_numpy(dump["bank_f32"]), dump["rerank_f32"], normalize=False)
     mine = [tuple(x) for x in hook.last_answers]
     ref = [(int(a_), int(b_), bool(s)) for a_, b_, s in zip(dump["q_img_a"], dump["q_img_b"], dump["q_answer"])]

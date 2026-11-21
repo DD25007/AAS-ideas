@@ -28,7 +28,7 @@ def main():
     st = json.load(open(STATE)) if os.path.exists(STATE) else {"launched": {}}
     while True:
         if os.path.exists(f"{SD}/STOP"): log("STOP flag: exiting (running jobs continue)"); break
-        jobs = json.load(open(a.jobs)); by = {j["name"]: j for j in jobs}; pending = 0; launched_now = False
+        jobs = json.load(open(a.jobs)); by = {j["name"]: j for j in jobs}; pending = 0; cache = {}
         for j in jobs:
             v = verdict(j); L = st["launched"].get(j["name"])
             if v and v.startswith("FINISHED"): continue
@@ -36,7 +36,8 @@ def main():
             if L and alive(L["pid"]): continue                          # running
             if any(not (verdict(by[d]) or "").startswith("FINISHED") for d in j.get("deps", [])): pending += 1; continue
             pending += 1
-            el, info = G.eligible(j["peak"])
+            if j["peak"] not in cache: cache[j["peak"]] = G.eligible(j["peak"])            # one nvidia-smi / /proc pass per distinct peak and loop; dropped after a launch
+            el, info = cache[j["peak"]]
             if not el: continue
             card = el[0]
             cmd = [PY, f"{TREE}/tools/partner_ub/run_job.py", "--part", j["part"], "--base", j["base"], "--recipe", j["recipe"], "--mode", j["mode"], "--seed", str(j["seed"]), "--card", str(card), "--peak", str(j["peak"]), "--tree", TREE, "--out", j["out"]]
@@ -50,7 +51,7 @@ def main():
             os.makedirs(j["out"], exist_ok=True)
             p = subprocess.Popen(cmd, cwd=TREE, start_new_session=True, stdout=open(f"{j['out']}/wrapper.stdout", "ab"), stderr=subprocess.STDOUT)
             st["launched"][j["name"]] = dict(pid=p.pid, card=card, t=now()); G.mark_launch(card); json.dump(st, open(STATE, "w"), indent=1)
-            launched_now = True
+            cache.clear()
         if not pending: log("all jobs finished"); break
         if a.dry: break
         time.sleep(60)

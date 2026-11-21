@@ -47,7 +47,8 @@ def add_args(parser):
     g.add_argument("--ub-eps", type=float, default=None, help="the base's DBSCAN eps handed to the hook (default: the base's own --eps)")
     g.add_argument("--ub-constraints", type=str, default=None, help="aas_frozen (PurificationReID student): the teacher's final ML/CL constraints file (written by the aas / q30 hook at the end of training)")
     g.add_argument("--ub-k", type=str, default="labelfree", choices=["labelfree", "oracle"], help="3C only: the number of clusters HDC is asked for. labelfree = number of DBSCAN clusters (eps 0.6, min_samples 4) on the Jaccard-re-ranked distance of the epoch; oracle = the true K of the pool (1,488; uses label information; descriptive arm only)")
-    g.add_argument("--ub-exit-after-epoch", type=int, default=None, help="smoke: exit(0) at the end of this epoch (after the resume file is written)")
+    g.add_argument("--ub-loss-trace", type=int, default=0, help="G-hook-off: record the first N training losses (every scalar .backward() of epoch 0) to <run>/loss_trace.json (default off)")
+    g.add_argument("--ub-exit-after-epoch", type=int, default=None, help="smoke: exit with code 3 (a simulated crash) at the end of this epoch, after the resume file is written; the wrapper then restarts from it")
     g.add_argument("--ub-cycle-epochs", type=str, default=None, help="smoke only: AL cycle epochs of the hook as a comma list (default round(k E/5))")
     return parser
 
@@ -62,8 +63,21 @@ def input_hw(args, h, w):
 
 
 # ------------------------------------------------------------------ hook
+def _install_loss_trace(args):
+    """records float(loss) of the first N scalar backward() calls (reads the value only; no change to any computation)"""
+    import torch
+    n = args.ub_loss_trace; rec = []; orig = torch.Tensor.backward; path = f"{args.ub_run_dir}/loss_trace.json"
+    def bw(self, *a, **k):
+        if len(rec) < n and self.dim() == 0:
+            rec.append(float(self.detach().cpu()))
+            if len(rec) == n: json.dump(rec, open(path, "w"))
+        return orig(self, *a, **k)
+    torch.Tensor.backward = bw
+
+
 def make_hook(args, epochs, eps, rerank_k1=30, rerank_k2=6):
     from al_hook import make_hook as mk
+    if getattr(args, "ub_loss_trace", 0): _install_loss_trace(args)
     mode = args.ub_hook
     if mode in ("off", "gt"): return mk(mode)
     if mode == "aas_frozen":
@@ -142,7 +156,7 @@ def save_resume(args, epoch, epochs, objs, hook=None, extra=None):
     if (epoch in cycle_epochs(epochs)[1:]):
         import shutil; shutil.copyfile(f"{rd}/resume_latest.pth", f"{rd}/resume_epoch{epoch}.pth")
     print(f"[ub-resume] wrote {rd}/resume_latest.pth (end of epoch {epoch})", flush=True)
-    if args.ub_exit_after_epoch is not None and epoch == args.ub_exit_after_epoch: print("[ub-resume] --ub-exit-after-epoch reached", flush=True); sys.exit(0)
+    if args.ub_exit_after_epoch is not None and epoch == args.ub_exit_after_epoch: print("[ub-resume] --ub-exit-after-epoch reached: simulated crash (exit 3)", flush=True); sys.exit(3)
 
 
 def load_resume(args, epochs, objs, hook=None):

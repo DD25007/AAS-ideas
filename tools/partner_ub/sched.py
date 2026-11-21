@@ -42,6 +42,9 @@ def main():
             cmd = [PY, f"{TREE}/tools/partner_ub/run_job.py", "--part", j["part"], "--base", j["base"], "--recipe", j["recipe"], "--mode", j["mode"], "--seed", str(j["seed"]), "--card", str(card), "--peak", str(j["peak"]), "--tree", TREE, "--out", j["out"]]
             if j.get("smoke"): cmd += ["--smoke", j["smoke"]]
             if j.get("smoke_cycle"): cmd += ["--smoke-cycle", j["smoke_cycle"]]
+            for k, fl in (("variant", "--variant"), ("loss_trace", "--loss-trace"), ("kill_after", "--kill-after")):
+                if j.get(k) is not None: cmd += [fl, str(j[k])]
+            if j.get("no_post"): cmd += ["--no-post"]
             log("launch", j["name"], "card", card, "free", info["free"].get(card), "peak", j["peak"], " ".join(cmd[2:]))
             if a.dry: continue
             os.makedirs(j["out"], exist_ok=True)

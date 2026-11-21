@@ -44,6 +44,15 @@ class Run:
         if self.a.mode != "q30": return ""
         import plan; return plan.q30_flags(self.a.base, self.a.recipe, self.a.seed, self.out)
 
+    def build_dir(self):
+        """the patched copy of the base (apply_patches.sh output) in the run tree; variant `nohook` = patches 01-03 only (no hook call site: G-hook-off's "run without the hook")"""
+        a = self.a; nm = "build" if a.variant == "full" else "build_nohook"; d = f"{self.tree}/baselines/{a.base}/{nm}"
+        if not os.path.exists(d):
+            r = subprocess.run(["bash", f"{self.tree}/baselines/{a.base}/apply_patches.sh", d] + (["3"] if a.variant == "nohook" else []), capture_output=True, text=True)
+            self.w("build", d, "exit", r.returncode, (r.stdout + r.stderr)[-300:].replace("\n", " | "))
+            assert r.returncode == 0, f"apply_patches failed for {a.base}"
+        return d
+
     def cmd(self, stage):
         a, B = self.a, J.BASES.get(self.a.base)
         if a.base == "spcl":
@@ -55,7 +64,7 @@ class Run:
             nw = sorted(glob.glob(f"{self.out}/logs/resume_epoch*.pth"), key=lambda p: int(p.rsplit("epoch", 1)[1].split(".")[0]))
             if nw: c += ["--resume", nw[-1]]
             return c, f"{self.tree}"
-        build = f"{self.tree}/baselines/{a.base}/build"
+        build = self.build_dir()
         script = B["script_student"] if stage == "student" else B["script"]
         sd = f"{self.out}/stage_{stage}" if len(B["stages"]) > 1 else self.out
         os.makedirs(sd, exist_ok=True); logs = f"{sd}/logs"; os.makedirs(logs, exist_ok=True)
@@ -70,6 +79,8 @@ class Run:
         hf = self.hook_flags() if stage != "student" else ""
         if hf: hook += ["--ub-hook-flags", hf]
         if self.smoke and self.a.smoke_cycle: hook += ["--ub-cycle-epochs", self.a.smoke_cycle]
+        if a.loss_trace: hook += ["--ub-loss-trace", str(a.loss_trace)]
+        if a.kill_after is not None: hook += ["--ub-exit-after-epoch", str(a.kill_after)]
         seedf = ["--seed", str(a.seed)]
         logf = ["--log-dir", logs, "--ckpt-dir", logs] if a.base == "threec" else ["--logs-dir", logs]
         if a.base == "purification" and stage == "student": flags += ["--teacher-path", f"{self.out}/stage_teacher/logs/checkpoint_final.pth.tar"]
@@ -168,6 +179,7 @@ class Run:
         if os.path.exists(f"{self.out}/run.done") and open(f"{self.out}/run.done").read().strip() == "FINISHED": return 0
         if not self.train(): return 1
         open(f"{self.out}/train.done", "w").write("TRAINED")
+        if self.a.no_post: open(f"{self.out}/run.done", "w").write("FINISHED"); return 0
         ok = self.post(); self.backup()
         open(f"{self.out}/run.done", "w").write("FINISHED" if ok else "FINISHED_POST_FAILED"); return 0 if ok else 1
 
@@ -176,4 +188,5 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("--part", default="part1"); ap.add_argument("--base", required=True); ap.add_argument("--recipe", required=True, choices=J.RECIPES); ap.add_argument("--mode", default="off", choices=J.MODES)
     ap.add_argument("--seed", type=int, required=True); ap.add_argument("--card", type=int, required=True); ap.add_argument("--tree", default=ROOT); ap.add_argument("--peak", type=int, default=20000)
     ap.add_argument("--smoke", default=None, help="EPOCHS:ITERS, a smoke run"); ap.add_argument("--smoke-cycle", default=None, help="smoke: hook cycle epochs, e.g. 0,1"); ap.add_argument("--out", default=None)
+    ap.add_argument("--kill-after", type=int, default=None, help="smoke: simulated crash after this epoch (resume test)"); ap.add_argument("--variant", default="full", choices=["full", "nohook"]); ap.add_argument("--loss-trace", type=int, default=0); ap.add_argument("--no-post", action="store_true", help="smoke / gate runs that need no evaluation")
     a = ap.parse_args(); sys.exit(Run(a).go())

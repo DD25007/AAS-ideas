@@ -12,13 +12,13 @@ RP.PR = "/bhallukah/dd25007/phaseR"
 p = RP.arm_plan("Q30SQ", 0); flags = p["flags"].split()
 os.makedirs(f"{OUT}/logs", exist_ok=True); os.makedirs(f"{OUT}/state", exist_ok=True); os.makedirs(f"{OUT}/state_save", exist_ok=True)
 import json; json.dump(p, open(f"{OUT}/plan.json", "w"), indent=1)
-cmd = [PY, "-u", f"{ROOT.replace('AAS-ideas-ub', 'AAS-ideas-ub-run')}/scripts/train_forkserver.py", "-d", "wildlife", "--subset", "combined", "-s", "ConSam", "--seed", "1", "--split-seed", "0", "--canonical-pairs",
+cmd = [PY, "-u", f"{ROOT}/scripts/train_forkserver.py", "-d", "wildlife", "--subset", "combined", "-s", "ConSam", "--seed", "1", "--split-seed", "0", "--canonical-pairs",
        "--data-dir", "/storage/dd25007/AAS-ideas/dataroot", "-j", "6", "--deterministic", "--train-seed", "0", "--fast-rerank", "--merge-queries", "fuse_u", "--merge-state-dir", f"{OUT}/state", *flags,
        "--save-state", f"{OUT}/state_save", "--save-rerank-epochs", "99", "--dump-merge-state", f"{OUT}/dump", "--exit-after-epoch", "10", "--logs-dir", f"{OUT}/logs"]
 env = dict(os.environ, PYTHONHASHSEED="0", CUBLAS_WORKSPACE_CONFIG=":4096:8", OOM_GUARD="1", OOM_GUARD_BALLAST_GB="14", HITL_GALLERY_CACHE="/storage/dd25007/AAS-ideas/.cache/gallery", TMPDIR="/storage/dd25007/phaseUB_tmp",
            TORCH_HOME="/bhallukah/dd25007/phaseV/cache/torch", HF_HUB_OFFLINE="1")
 open(f"{OUT}/cmd.txt", "a").write(" ".join(cmd) + "\n")
-tree = ROOT.replace("AAS-ideas-ub", "AAS-ideas-ub-run")
+tree = ROOT                       # run from the frozen run tree
 g = [PY, f"{tree}/tools/partner_ub/gpu_once.py", "--card", str(a.card), "--job", "G_PORT_Q30_RUN", "--peak", "31016", "--out", f"{OUT}/launch", "--wait", "--"] + cmd
 os.makedirs(f"{OUT}/launch", exist_ok=True)
 subprocess.Popen(g, cwd=tree, env=env, start_new_session=True, stdout=open(f"{OUT}/launcher.log", "ab"), stderr=subprocess.STDOUT)

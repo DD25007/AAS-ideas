@@ -41,15 +41,16 @@ def my_claims():
     out = []
     if os.path.exists(CLAIMS):
         for l in open(CLAIMS):
-            t = l.split()
-            if len(t) >= 3 and t[0].isdigit() and alive(int(t[0])): out.append(dict(pid=int(t[0]), job=t[1], card=int(t[2].split("=")[1]), start=(t[3].split("=", 1)[1] if len(t) > 3 else "")))
+            import re
+            t = l.split(); m = re.search(r" card=(\d+)", l); s = re.search(r" start=(\S*)", l)
+            if t and t[0].isdigit() and m and alive(int(t[0])): out.append(dict(pid=int(t[0]), job=t[1], card=int(m.group(1)), start=(s.group(1) if s else "")))
     return out
 
 
 def write_claims(cl):
     os.makedirs(UB, exist_ok=True)
     with open(CLAIMS + ".tmp", "w") as f:
-        for c in cl: f.write(f"{c['pid']} {c['job']} card={c['card']} start={c.get('start', '')}\n")
+        for c in cl: f.write(f"{c['pid']} {c['job'].replace(' ', '_')} card={c['card']} start={c.get('start', '')}\n")
     os.replace(CLAIMS + ".tmp", CLAIMS)
 
 

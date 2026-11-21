@@ -1,0 +1,10 @@
+name: ICE
+paper: ICE: Inter-instance Contrastive Encoding for Unsupervised Person Re-identification, ICCV 2021 (arXiv 2103.16364; as named in the README)
+url: https://github.com/chenhao2345/ICE
+commit: a206eb9a97ad431ab9d9cf38cdcf5ab6fdc6ad1c
+commit date: 2021-12-06T11:02:55+01:00
+licence: MIT (LICENSE: Copyright (c) 2020 chenhao2345)
+fetched: 2026-11-21 (git clone, default branch HEAD)
+git dir of the clone (moved out of the tree so the outer repository can vendor the files): /bhallukah/dd25007/phaseUB/upstream_gitdirs/ice.git
+check: git --git-dir=/bhallukah/dd25007/phaseUB/upstream_gitdirs/ice.git --work-tree=baselines/ice/upstream status --short   (must print nothing)
+large files not committed to this repository (see .gitignore): *.pth / *.pth.tar under upstream/ (present in the working tree, covered by the tree manifest sha256)

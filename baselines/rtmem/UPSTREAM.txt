@@ -1,0 +1,10 @@
+name: RTMem
+paper: RTMem (the repository README names no paper; AAS's Table 1 lists it as RTMem)
+url: https://github.com/PRIS-CV/RTMem
+commit: c0220e15ae1217d7af21135734cadf9a57a881e4
+commit date: 2023-08-24T10:51:11+08:00
+licence: no LICENSE file in the repository at this commit
+fetched: 2026-11-21 (git clone, default branch HEAD)
+git dir of the clone (moved out of the tree so the outer repository can vendor the files): /bhallukah/dd25007/phaseUB/upstream_gitdirs/rtmem.git
+check: git --git-dir=/bhallukah/dd25007/phaseUB/upstream_gitdirs/rtmem.git --work-tree=baselines/rtmem/upstream status --short   (must print nothing)
+large files not committed to this repository (see .gitignore): *.pth / *.pth.tar under upstream/ (present in the working tree, covered by the tree manifest sha256)

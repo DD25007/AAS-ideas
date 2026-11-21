@@ -1,0 +1,10 @@
+name: 3C
+paper: 3C: Confidence-Guided Clustering and Contrastive Learning for Unsupervised Person Re-Identification (as named in the README; ScienceDirect S0925231225010409)
+url: https://github.com/stone5265/3C-reid
+commit: 00d76d98247bd56b8fb1ba013bbaadfb0a5ad7b2
+commit date: 2025-05-28T16:02:04+08:00
+licence: no LICENSE file in the repository at this commit
+fetched: 2026-11-21 (git clone, default branch HEAD)
+git dir of the clone (moved out of the tree so the outer repository can vendor the files): /bhallukah/dd25007/phaseUB/upstream_gitdirs/threec.git
+check: git --git-dir=/bhallukah/dd25007/phaseUB/upstream_gitdirs/threec.git --work-tree=baselines/threec/upstream status --short   (must print nothing)
+large files not committed to this repository (see .gitignore): *.pth / *.pth.tar under upstream/ (present in the working tree, covered by the tree manifest sha256)

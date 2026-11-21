@@ -1,0 +1,8 @@
+# vendored upstream weights are large; they stay in the working tree (covered by upstream.manifest.sha256) but are not committed
+*/upstream/**/*.pth
+*/upstream/**/*.pth.tar
+*/upstream/**/*.pt
+__pycache__/
+*.pyc
+*.so
+*/build/

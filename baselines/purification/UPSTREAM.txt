@@ -1,0 +1,10 @@
+name: PurificationReID
+paper: Learning to Purification for Unsupervised Person Re-identification, Lan, Teng, Zhang, Zhang, Tao, IEEE TIP 2023 (as named in the README)
+url: https://github.com/tengxiao14/Purification_ReID
+commit: de659b885a7fa8c44705dc23ba45df46f9b74112
+commit date: 2023-05-16T11:46:45+08:00
+licence: no LICENSE file in the repository at this commit
+fetched: 2026-11-21 (git clone, default branch HEAD)
+git dir of the clone (moved out of the tree so the outer repository can vendor the files): /bhallukah/dd25007/phaseUB/upstream_gitdirs/purification.git
+check: git --git-dir=/bhallukah/dd25007/phaseUB/upstream_gitdirs/purification.git --work-tree=baselines/purification/upstream status --short   (must print nothing)
+large files not committed to this repository (see .gitignore): *.pth / *.pth.tar under upstream/ (present in the working tree, covered by the tree manifest sha256)

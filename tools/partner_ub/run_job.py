@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""Phase UB job wrapper: ONE run of ONE base (all its stages, attempts and post steps) on ONE card slot.  Replaces Phase R's run_job.sh (same behaviour, Python so that every attempt runs in its OWN process
+group and a crashed attempt's DataLoader / forkserver workers are reaped with it: Phase R deviation 12).
+
+  run_job.py --part P --base B --recipe {256x128,sq224} --mode {off,aas,q30,gt} --seed S --card N [--tree TREE] [--peak MIB] [--smoke EPOCHS:ITERS] [--out DIR]
+
+ - code: TREE (default: the tree this file lives in) /baselines/B/build (apply_patches.sh output) run through tools/partner_ub/run_base.py (forkserver workers); base `spcl` = our own train_forkserver.py / train_al.py
+ - every attempt: the owner's GPU rule is re-read from nvidia-smi immediately before the launch (free - peak >= 2 GiB, < 3 jobs on the card; wait while it does not hold), the card is claimed in the claims file for the
+   attempt's lifetime, the process tree's VRAM is sampled every 5 s (smoke) / 30 s into vram.csv;
+ - a crashed attempt is restarted from <out>/resume/resume_latest.pth (the base's own resume patch; `spcl` uses --resume <newest resume_epoch*.pth>), after the group is reaped; 6 quick (< 5 min) failures in a row give up
+ - after a clean training exit: eval_external.py (GPU rule re-read first) -> eval_external.json + feats/feats.npz, then the backup copy (df first, skipped below 50 GB free)
+ - run.done = FINISHED | GAVE_UP | EXIT0_NO_CKPT
+Nothing here ever kills a process that is not this attempt's own process group."""
+import os, sys, json, time, glob, shutil, signal, argparse, subprocess, threading
+HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+import gpu_rule as G, jobs as J
+
+PY = "/storage/dd25007/conda_envs/hitl/bin/python"
+
+
+def now(): return time.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+class Run:
+    def __init__(self, a):
+        self.a = a; self.tree = os.path.abspath(a.tree); self.out = a.out or J.run_dir(a.part, a.base, a.recipe, a.mode, a.seed); os.makedirs(self.out, exist_ok=True)
+        self.name = f"{a.base}/{a.recipe}/{a.mode}/s{a.seed}"; self.log = open(f"{self.out}/wrapper.log", "a")
+        self.smoke = tuple(int(x) for x in a.smoke.split(":")) if a.smoke else None
+
+    def w(self, *x):
+        self.log.write(f"{now()} " + " ".join(str(i) for i in x) + "\n"); self.log.flush()
+
+    # ---------------------------------------------------------------- command lines
+    def env(self):
+        e = dict(os.environ); e.update(PYTHONHASHSEED="0", CUBLAS_WORKSPACE_CONFIG=":4096:8", CUDA_VISIBLE_DEVICES=str(self.a.card), HITL_GALLERY_CACHE="/storage/dd25007/AAS-ideas/.cache/gallery",
+                                       TMPDIR="/storage/dd25007/phaseUB_tmp", TORCH_HOME="/bhallukah/dd25007/phaseV/cache/torch", HF_HUB_OFFLINE="1",
+                                       PYTHONPATH=f"{self.tree}:{self.tree}/tools/partner_ub:" + e.get("PYTHONPATH", ""), RUN_MEMLOG=f"{self.out}/memlog.json")
+        if self.a.base == "spcl": e.update(OOM_GUARD="1", OOM_GUARD_BALLAST_GB="14")
+        os.makedirs(e["TMPDIR"], exist_ok=True); return e
+
+    def hook_flags(self):
+        if self.a.mode != "q30": return ""
+        import plan; return plan.q30_flags(self.a.base, self.a.recipe, self.a.seed, self.out)
+
+    def cmd(self, stage):
+        a, B = self.a, J.BASES.get(self.a.base)
+        if a.base == "spcl":
+            sq = ["--train-input", "sq224"] if a.recipe == "sq224" else []
+            c = [PY, "-u", f"{self.tree}/scripts/train_forkserver.py", "-d", "wildlife", "--subset", "combined", "--seed", "1", "--split-seed", "0", "--canonical-pairs", "--data-dir", "/storage/dd25007/AAS-ideas/dataroot",
+                 "-j", "6", "--deterministic", "--train-seed", str(a.seed), "--fast-rerank", *sq, "--resume-save-epochs", "10,20,30,40", "--save-state", f"{self.out}/state_save", "--save-rerank-epochs", "99",
+                 "--logs-dir", f"{self.out}/logs"]
+            if self.smoke: c += ["--epochs", str(self.smoke[0]), "--iters", str(self.smoke[1])]
+            nw = sorted(glob.glob(f"{self.out}/logs/resume_epoch*.pth"), key=lambda p: int(p.rsplit("epoch", 1)[1].split(".")[0]))
+            if nw: c += ["--resume", nw[-1]]
+            return c, f"{self.tree}"
+        build = f"{self.tree}/baselines/{a.base}/build"
+        script = B["script_student"] if stage == "student" else B["script"]
+        sd = f"{self.out}/stage_{stage}" if len(B["stages"]) > 1 else self.out
+        os.makedirs(sd, exist_ok=True); logs = f"{sd}/logs"; os.makedirs(logs, exist_ok=True)
+        size = ["--train-input", "sq224"] if a.recipe == "sq224" else ["--height", "256", "--width", "128"]
+        flags = B["flags"].split() + (B.get("flags_student", "").split() if stage == "student" else [])
+        epf = B.get("epochs_flag", "--epochs")
+        if self.smoke: flags += [epf, str(self.smoke[0]), "--iters", str(self.smoke[1])] if a.base != "threec" else [epf, str(self.smoke[0]), "--iters", str(self.smoke[1])]
+        hook = ["--ub-hook", a.mode if (stage != "student") else a.mode, "--ub-eps", str(B["eps"]), "--ub-run-dir", sd, "--ub-resume", "latest"]
+        hf = self.hook_flags()
+        if hf: hook += ["--ub-hook-flags", hf]
+        if self.smoke and self.a.smoke_cycle: hook += ["--ub-cycle-epochs", self.a.smoke_cycle]
+        seedf = ["--seed", str(a.seed)]
+        logf = ["--log-dir", logs] if a.base == "threec" else ["--logs-dir", logs]
+        if a.base == "purification" and stage == "student": flags += ["--teacher-path", f"{self.out}/stage_teacher/logs/checkpoint_final.pth.tar"]
+        return [PY, "-u", f"{self.tree}/tools/partner_ub/run_base.py", f"{build}/{script}", *flags, *size, *seedf, *logf, *hook], build
+
+    # ---------------------------------------------------------------- one attempt
+    def vram_sampler(self, pid, stop, dt):
+        def loop():
+            while not stop.is_set():
+                v = G.sh(["nvidia-smi", f"--id={self.a.card}", "--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"])
+                T = G.procs(); tree = {pid}; ch = True
+                while ch:
+                    ch = False
+                    for p, (pp, st, c) in T.items():
+                        if pp in tree and p not in tree: tree.add(p); ch = True
+                s = 0
+                for l in v.splitlines():
+                    t = [x.strip() for x in l.split(",")]
+                    if len(t) == 2 and t[0].isdigit() and int(t[0]) in tree and t[1].isdigit(): s += int(t[1])
+                open(f"{self.out}/vram.csv", "a").write(f"{int(time.time())},{s}\n"); stop.wait(dt)
+        th = threading.Thread(target=loop, daemon=True); th.start(); return th
+
+    def wait_gate(self, what):
+        while True:
+            ok, free, n = G.card_ok(self.a.card, self.a.peak)
+            if ok: return free
+            self.w(f"gate: {what} waits, card {self.a.card} free {free} MiB, jobs {n}, peak rule {self.a.peak}"); time.sleep(120 if not self.smoke else 30)
+
+    def run_group(self, cmd, cwd, logpath, label):
+        free = self.wait_gate(label)
+        env = self.env()
+        with open(logpath, "ab") as lf:
+            p = subprocess.Popen(cmd, cwd=cwd, env=env, start_new_session=True, stdout=lf, stderr=subprocess.STDOUT)
+        G.add_claim(p.pid, f"UB:{self.name}:{label}", self.a.card)
+        self.w(f"launch {label} pid {p.pid} (own process group) card {self.a.card} free_before {free} MiB peak_rule {self.a.peak}")
+        stop = threading.Event(); self.vram_sampler(p.pid, stop, 5 if self.smoke else 30)
+        def term(sig, fr):
+            try: os.killpg(p.pid, signal.SIGTERM)          # the 24 h kill hits the wrapper: forward to OUR child group only, then exit like the kill
+            except ProcessLookupError: pass
+            sys.exit(128 + sig)
+        signal.signal(signal.SIGTERM, term)
+        rc = p.wait(); stop.set(); time.sleep(2)
+        try: os.killpg(p.pid, signal.SIGKILL)               # reap the leftover workers of THIS attempt's group (Phase R deviation 12)
+        except ProcessLookupError: pass
+        self.w(f"{label} exit {rc}"); return rc
+
+    def stage_done(self, stage):
+        B = J.BASES.get(self.a.base)
+        if self.a.base == "spcl": return os.path.exists(f"{self.out}/logs/checkpoint_{self.smoke[0] if self.smoke else 50}.pth.tar")
+        sd = f"{self.out}/stage_{stage}" if len(B["stages"]) > 1 else self.out
+        return os.path.exists(f"{sd}/logs/{B['ckpt']}")
+
+    def train(self):
+        stages = ("main",) if self.a.base == "spcl" else J.BASES[self.a.base]["stages"]
+        att = len(glob.glob(f"{self.out}/attempt_*.log")); quick = 0
+        for st in stages:
+            while not self.stage_done(st):
+                cmd, cwd = self.cmd(st)
+                open(f"{self.out}/cmd.txt", "a").write(f"{now()} attempt {att} stage {st} cwd={cwd}: {' '.join(cmd)}\n")
+                t0 = time.time(); rc = self.run_group(cmd, cwd, f"{self.out}/attempt_{att}.log", f"attempt{att}:{st}"); att += 1
+                if rc == 0 and self.stage_done(st): break
+                if rc == 0: self.w("exit 0 but no final checkpoint"); open(f"{self.out}/run.done", "w").write("EXIT0_NO_CKPT"); return False
+                quick = quick + 1 if time.time() - t0 < 300 else 0
+                if quick >= 6 or att >= 40: self.w("giving up"); open(f"{self.out}/run.done", "w").write("GAVE_UP"); return False
+                time.sleep(60 if not self.smoke else 5)
+        return True
+
+    def final_ckpt(self):
+        B = J.BASES.get(self.a.base)
+        if self.a.base == "spcl": return f"{self.out}/logs/checkpoint_{self.smoke[0] if self.smoke else 50}.pth.tar"
+        last = B["stages"][-1]; sd = f"{self.out}/stage_{last}" if len(B["stages"]) > 1 else self.out
+        return f"{sd}/logs/{B['ckpt']}"
+
+    def post(self):
+        a = self.a; os.makedirs(f"{self.out}/feats", exist_ok=True)
+        cmd = [PY, "-u", f"{self.tree}/tools/partner_ub/eval_external.py", "--base", a.base, "--ckpt", self.final_ckpt(), "--run", self.out, "--out", f"{self.out}/feats/feats.npz", "--need-mib", str(a.peak),
+               "--epoch-index", str((self.smoke[0] if self.smoke else (J.BASES[a.base]["epochs"] if a.base != "spcl" else 50)) - 1)]
+        for i in range(3):
+            rc = self.run_group(cmd, self.tree, f"{self.out}/post.log", f"eval_external(try {i + 1})")
+            if rc == 0: break
+            time.sleep(60)
+        else: open(f"{self.out}/post.status", "w").write("POST_FAILED"); return False
+        return True
+
+    def backup(self):
+        dst = J.backup_dir(self.a.part, self.a.base, self.a.recipe, self.a.mode, self.a.seed); free = shutil.disk_usage("/storage/dd25007").free
+        if free < 50 * 2**30: self.w(f"backup skipped: {free / 2**30:.0f} GB free on /storage < 50 GB"); return
+        os.makedirs(dst, exist_ok=True); n = 0
+        for pat in ("**/checkpoint_final.pth.tar", "logs/checkpoint_50.pth.tar", "labels/*", "logs_hook/merge_fuse/questions_epoch*.jsonl", "logs_hook/run_record.json", "feats/*", "eval_external.json", "stage_*/logs/checkpoint_final.pth.tar", "stage_*/labels/*"):
+            for f in glob.glob(f"{self.out}/{pat}", recursive=True):
+                rel = os.path.relpath(f, self.out); os.makedirs(os.path.dirname(f"{dst}/{rel}"), exist_ok=True); shutil.copyfile(f, f"{dst}/{rel}"); n += os.path.getsize(f)
+        self.w(f"backup {n} bytes -> {dst}")
+
+    def go(self):
+        self.w(f"wrapper start {self.name} card {self.a.card} tree {self.tree} smoke {self.smoke}")
+        if os.path.exists(f"{self.out}/run.done") and open(f"{self.out}/run.done").read().strip() == "FINISHED": return 0
+        if not self.train(): return 1
+        open(f"{self.out}/train.done", "w").write("TRAINED")
+        ok = self.post(); self.backup()
+        open(f"{self.out}/run.done", "w").write("FINISHED" if ok else "FINISHED_POST_FAILED"); return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(); ap.add_argument("--part", default="part1"); ap.add_argument("--base", required=True); ap.add_argument("--recipe", required=True, choices=J.RECIPES); ap.add_argument("--mode", default="off", choices=J.MODES)
+    ap.add_argument("--seed", type=int, required=True); ap.add_argument("--card", type=int, required=True); ap.add_argument("--tree", default=ROOT); ap.add_argument("--peak", type=int, default=20000)
+    ap.add_argument("--smoke", default=None, help="EPOCHS:ITERS, a smoke run"); ap.add_argument("--smoke-cycle", default=None, help="smoke: hook cycle epochs, e.g. 0,1"); ap.add_argument("--out", default=None)
+    a = ap.parse_args(); sys.exit(Run(a).go())

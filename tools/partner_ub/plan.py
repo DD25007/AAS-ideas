@@ -1,0 +1,35 @@
+"""Phase UB: budget arithmetic of the Q30 arm of a base (same arithmetic as tools/partner_r/plan.py, Phase W / R):
+  N_s^B = consumed_total of the last cycle record of THAT base's own `aas` run at the same seed (same recipe);  Q = round_half_up(0.30 N_s^B) cut from the cycle-0 pairs, total capped at N_s^B;
+  rounds at cycles 1-4: Q//4 questions (+1 for the first Q%4 rounds), warm-up = the first round, refit = round_half_up(Q/20); cycle-0 draw read from the same aas run's cycle-0 record.
+usage: plan.py q30 <base> <recipe> <seed>   -> prints the hook flags"""
+import glob, json, os, re, sys
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE); sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
+import jobs as J
+rhu = lambda num, den: (2 * num + den) // (2 * den)
+
+
+def aas_records(base, recipe, seed, part="part2"):
+    """[record] lines of the base's aas run (hook log), last wins per epoch"""
+    d = J.run_dir(part, base, recipe, "aas", seed); by = {}
+    for f in sorted(glob.glob(f"{d}/**/attempt_*.log", recursive=True)) + sorted(glob.glob(f"{d}/attempt_*.log")):
+        for l in open(f, errors="replace"):
+            if "[record] " in l:
+                r = json.loads(l.split("[record] ", 1)[1]); by[r["epoch"]] = r
+    return by
+
+
+def q30_numbers(base, recipe, seed, part="part2"):
+    d = J.run_dir(part, base, recipe, "aas", seed); assert os.path.exists(f"{d}/run.done") and open(f"{d}/run.done").read().strip().startswith("FINISHED"), f"{base} aas seed {seed} not finished"
+    by = aas_records(base, recipe, seed, part); N = int(by[max(by)]["consumed_total"]); c0 = int(by[min(by)]["consumed_total"]); Q = rhu(30 * N, 100)
+    qs = [Q // 4 + (1 if k < Q % 4 else 0) for k in range(4)]; assert sum(qs) == Q and Q <= c0 and N - Q >= c0 - Q
+    return dict(N=N, Q=Q, q_rounds=qs, warmup=qs[0], refit=rhu(Q, 20), cycle0_draw=c0)
+
+
+def q30_flags(base, recipe, seed, outdir):
+    p = q30_numbers(base, recipe, seed); json.dump(p, open(f"{outdir}/plan.json", "w"), indent=1)
+    return (f"--merge-queries fuse_u --merge-state-dir {outdir}/merge_state --merge-cycles 1,2,3,4 --merge-q-per-cycle 1250 --merge-q-list {','.join(map(str, p['q_rounds']))} "
+            f"--merge-warmup {p['warmup']} --merge-refit {p['refit']} --consam-cycle0-cut {p['Q']} --human-pair-cap {p['N']}")
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "q30": print(json.dumps(q30_numbers(*sys.argv[2:4], int(sys.argv[4])), indent=1))

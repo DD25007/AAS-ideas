@@ -1,0 +1,34 @@
+--- a/examples/cluster_contrast_train_usl.py
++++ b/examples/cluster_contrast_train_usl.py
+@@ -140,11 +140,13 @@
+     params = [{"params": [value]} for _, value in model.named_parameters() if value.requires_grad]
+     optimizer = torch.optim.Adam(params, lr=args.lr, weight_decay=args.weight_decay)
+     lr_scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=args.step_size, gamma=0.1)
++    hook = UB.make_hook(args, args.epochs, args.eps, args.k1, args.k2)  # Phase UB
++    start_epoch, _ = UB.load_resume(args, args.epochs, dict(model=model, optimizer=optimizer, lr_scheduler=lr_scheduler), hook)
+ 
+     # Trainer
+     trainer = ClusterContrastTrainer(model)
+ 
+-    for epoch in range(args.epochs):
++    for epoch in range(start_epoch, args.epochs):
+         with torch.no_grad():
+             print('==> Create pseudo labels for unlabeled data')
+             cluster_loader = get_test_loader(dataset, args.height, args.width,
+@@ -154,7 +156,7 @@
+             features = torch.cat([features[f].unsqueeze(0) for f, _, _ in sorted(dataset.train)], 0)
+             rerank_dist = compute_jaccard_distance(features, k1=args.k1, k2=args.k2)
+ 
+-            if epoch == 0:
++            if epoch == start_epoch:
+                 # DBSCAN cluster
+                 eps = args.eps
+                 print('Clustering criterion: eps: {:.3f}'.format(eps))
+@@ -210,6 +212,7 @@
+                       print_freq=args.print_freq, train_iters=len(train_loader))
+ 
+         lr_scheduler.step()
++        UB.save_resume(args, epoch, args.epochs, dict(model=model, optimizer=optimizer, lr_scheduler=lr_scheduler), hook)
+ 
+     # Phase UB: the final-epoch model is the result (no best-on-test selection)
+     torch.save({'state_dict': model.state_dict(), 'epoch': args.epochs}, osp.join(args.logs_dir, 'checkpoint_final.pth.tar'))

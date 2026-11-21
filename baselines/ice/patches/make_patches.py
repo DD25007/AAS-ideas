@@ -31,6 +31,7 @@ S.edit(F, """        if (epoch+1)%args.eval_step==0:
     torch.save({'state_dict': model_1_ema.state_dict(), 'epoch': args.epochs}, osp.join(args.logs_dir, 'checkpoint_final.pth.tar'))
 """)
 S.edit(F, "    parser.add_argument('--init', type=str,\n                        default='',\n                        metavar='PATH')\n", "    parser.add_argument('--init', type=str,\n                        default='',\n                        metavar='PATH')\n    UB.add_args(parser)\n")
+S.edit("ice/utils/faiss_utils.py", "    return faiss.cast_integer_to_long_ptr(\n        x.storage().data_ptr() + x.storage_offset() * 8)\n", "    return faiss.cast_integer_to_idx_t_ptr(  # Phase UB: the faiss 1.14 name of cast_integer_to_long_ptr (what the other bases' copies of this file already use)\n        x.data_ptr())\n")
 S.commit("compat_data_eval")
 
 S.edit(F, "start_epoch = best_mAP = 0\n", "start_epoch = best_mAP = 0\n_RESIZE_KW = {'interpolation': 3}  # Phase UB: --train-input sq224 empties it (torchvision's default interpolation)\n")

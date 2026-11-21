@@ -1,3 +1,16 @@
+--- a/ice/utils/faiss_utils.py
++++ b/ice/utils/faiss_utils.py
+@@ -12,8 +12,8 @@
+ def swig_ptr_from_LongTensor(x):
+     assert x.is_contiguous()
+     assert x.dtype == torch.int64, 'dtype=%s' % x.dtype
+-    return faiss.cast_integer_to_long_ptr(
+-        x.storage().data_ptr() + x.storage_offset() * 8)
++    return faiss.cast_integer_to_idx_t_ptr(  # Phase UB: the faiss 1.14 name of cast_integer_to_long_ptr (what the other bases' copies of this file already use)
++        x.data_ptr())
+ 
+ def search_index_pytorch(index, x, k, D=None, I=None):
+     """call the search function of an index with pytorch tensor I/O (CPU
 --- a/examples/unsupervised_train.py
 +++ b/examples/unsupervised_train.py
 @@ -26,14 +26,14 @@

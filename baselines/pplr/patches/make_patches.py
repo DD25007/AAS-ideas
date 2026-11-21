@@ -35,6 +35,7 @@ S.edit(F, """    torch.save(model.state_dict(), osp.join(args.logs_dir, 'last.pt
     np.save(osp.join(args.logs_dir, 'scores.npy'), score_log.numpy())
 """)
 S.edit(F, "    parser.add_argument('--eps', type=float, default=0.5,\n                        help=\"distance threshold for DBSCAN\")\n", "    parser.add_argument('--eps', type=float, default=0.5,\n                        help=\"distance threshold for DBSCAN\")\n    UB.add_args(parser)\n")
+S.edit("pplr/utils/faiss_utils.py", "    return faiss.cast_integer_to_long_ptr(\n        x.storage().data_ptr() + x.storage_offset() * 8)\n", "    return faiss.cast_integer_to_idx_t_ptr(  # Phase UB: the faiss 1.14 name of cast_integer_to_long_ptr (what the other bases' copies of this file already use)\n        x.data_ptr())\n")
 S.commit("compat_data_eval")
 
 S.edit(F, "best_mAP = 0\n", "best_mAP = 0\n_RESIZE_KW = {'interpolation': 3}  # Phase UB: --train-input sq224 empties it (torchvision's default interpolation)\n")

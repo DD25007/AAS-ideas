@@ -41,8 +41,12 @@
      if args.warmup_with_dbscan:
          warmup_ckpt_dir = '[DBSCAN_warmup]'
      else:
-@@ -116,7 +117,7 @@
-     os.makedirs(ckpt_dir)
+@@ -113,10 +114,10 @@
+ 
+     # Checkpoint
+     ckpt_dir = osp.join(args.ckpt_dir, args.dataset, logger.log_name)
+-    os.makedirs(ckpt_dir)
++    os.makedirs(ckpt_dir, exist_ok=True)  # Phase UB: --ckpt-dir == --log-dir (the final checkpoint sits next to the logs), so Logger has already created this directory
  
      # Dataset
 -    dataset = create(args.dataset, args.root_dir)

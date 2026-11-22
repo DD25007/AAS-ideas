@@ -25,9 +25,11 @@ def q30_numbers(base, recipe, seed, part="part2", d=None):
     return dict(N=N, Q=Q, q_rounds=qs, warmup=qs[0], refit=rhu(Q, 20), cycle0_draw=c0)
 
 
-def q30_flags(base, recipe, seed, outdir, d=None):
+def q30_flags(base, recipe, seed, outdir, d=None, smoke=False):
+    """smoke: a 2-epoch run with the AL cycles at epochs 0 and 1 has ONE merge round (cycle 1 = epoch 1), asking the first round's count; the cut and the cap are the base's own numbers"""
     p = q30_numbers(base, recipe, seed, "part2", d); json.dump(p, open(f"{outdir}/plan.json", "w"), indent=1)
-    return (f"--merge-queries fuse_u --merge-state-dir {outdir}/merge_state --merge-cycles 1,2,3,4 --merge-q-per-cycle 1250 --merge-q-list {','.join(map(str, p['q_rounds']))} "
+    cyc, ql = ("1", str(p["q_rounds"][0])) if smoke else ("1,2,3,4", ",".join(map(str, p["q_rounds"])))
+    return (f"--merge-queries fuse_u --merge-state-dir {outdir}/merge_state --merge-cycles {cyc} --merge-q-per-cycle 1250 --merge-q-list {ql} "
             f"--merge-warmup {p['warmup']} --merge-refit {p['refit']} --consam-cycle0-cut {p['Q']} --human-pair-cap {p['N']}")
 
 

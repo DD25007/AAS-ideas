@@ -11,7 +11,7 @@ group and a crashed attempt's DataLoader / forkserver workers are reaped with it
  - after a clean training exit: eval_external.py (GPU rule re-read first) -> eval_external.json + feats/feats.npz, then the backup copy (df first, skipped below 50 GB free)
  - run.done = FINISHED | GAVE_UP | EXIT0_NO_CKPT
 Nothing here ever kills a process that is not this attempt's own process group."""
-import os, sys, json, time, glob, shutil, signal, argparse, subprocess, threading
+import os, re, sys, json, time, glob, shutil, signal, argparse, subprocess, threading
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import gpu_rule as G, jobs as J
@@ -43,7 +43,7 @@ class Run:
     def hook_flags(self):
         if self.a.mode != "q30": return ""
         import plan                  # a smoke run takes its budget numbers from the smoke `aas` run of the same base and recipe (2 epochs, cycles at 0 and 1)
-        return plan.q30_flags(self.a.base, self.a.recipe, self.a.seed, self.out, f"{J.UB}/gates/smoke/{self.a.base}/{self.a.recipe}/aas" if self.smoke else None)
+        return plan.q30_flags(self.a.base, self.a.recipe, self.a.seed, self.out, f"{J.UB}/gates/smoke/{self.a.base}/{self.a.recipe}/aas" if self.smoke else None, bool(self.smoke))
 
     def build_dir(self):
         """the patched copy of the base (apply_patches.sh output) in the run tree; variant `nohook` = patches 01-03 only (no hook call site: G-hook-off's "run without the hook")"""
@@ -131,6 +131,12 @@ class Run:
         rc = p.wait(); stop.set(); time.sleep(2)
         try: os.killpg(p.pid, signal.SIGKILL)               # reap the leftover workers of THIS attempt's group (Phase R deviation 12)
         except ProcessLookupError: pass
+        if rc not in (0, 3):                                  # an attempt that died of CUDA out-of-memory puts its card on cooldown (gpu_rule.OOM_COOLDOWN) for every job of the family's scheduler and wrappers
+            try:
+                tail = open(logpath, errors="replace").read()[-6000:]
+                if re.search(r"out of memory|OutOfMemoryError|CUDA error: out of memory|CUBLAS_STATUS_ALLOC_FAILED|cudaErrorMemoryAllocation", tail, re.I):
+                    G.note_oom(self.a.card); self.w(f"{label} died of CUDA OOM: card {self.a.card} cools down for {G.OOM_COOLDOWN} s (no launch of any job there)")
+            except Exception as e: self.w("oom check failed", repr(e))
         self.w(f"{label} exit {rc}"); return rc
 
     def stage_done(self, stage):

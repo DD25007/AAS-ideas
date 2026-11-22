@@ -8,6 +8,19 @@ usage (CLI): gpu_rule.py eligible <peak_mib>        -> prints the eligible cards
 import os, sys, glob, json, time, subprocess, datetime
 UB = "/bhallukah/dd25007/phaseUB"; CLAIMS = f"{UB}/claims.txt"; SETTLE_FILE = f"{UB}/last_launch.json"
 MAXJOBS = 3; SETTLE = 1500; MARGIN = 2048      # the prompt's limit: at most 3 jobs per card (a 2-job limit was applied 21 Nov 2026 by mistake and reverted the same day: owner: 'i thought the maxjobs was at 1... revert it back to 3')
+COOLDOWN_FILE = f"{UB}/card_cooldown.json"; OOM_COOLDOWN = 1800      # owner, 22 Nov 2026: after an OOM on a card, no launch (retry or new job) on that card for this many seconds
+
+
+def note_oom(card, secs=OOM_COOLDOWN):
+    d = json.load(open(COOLDOWN_FILE)) if os.path.exists(COOLDOWN_FILE) else {}
+    d[str(card)] = max(float(d.get(str(card), 0)), time.time() + secs); tmp = COOLDOWN_FILE + f".{os.getpid()}.tmp"; json.dump(d, open(tmp, "w")); os.replace(tmp, COOLDOWN_FILE)
+
+
+def cooling(card):
+    try: return float(json.load(open(COOLDOWN_FILE)).get(str(card), 0)) - time.time()
+    except Exception: return 0.0
+
+
 OUR_REPO_PEAK = 31016      # runs of our repo (Phase R deviation 10)
 
 
@@ -129,6 +142,7 @@ def eligible(peak, ignore_settle=False):
     fr = free_mib(); last = json.load(open(SETTLE_FILE)) if os.path.exists(SETTLE_FILE) else {}; out = []
     for g, f in fr.items():
         if cnt.get(g, 0) >= MAXJOBS or f - peak < MARGIN: continue
+        if cooling(g) > 0: continue                            # an OOM happened on this card less than OOM_COOLDOWN seconds ago
         if not ignore_settle and time.time() - last.get(str(g), 0) < SETTLE: continue
         out.append((f, g))
     return [g for f, g in sorted(out)], dict(free=fr, jobs=cnt)
@@ -137,7 +151,7 @@ def eligible(peak, ignore_settle=False):
 def card_ok(card, peak):
     """re-read immediately before a launch on `card` (the wrapper calls this before every GPU process it starts)"""
     f = free_mib()[card]; cnt = family_counts(my_claims()); n = max(cnt.get(card, 0), user_gpu_jobs().get(card, 0))
-    return (f - peak >= MARGIN and n < MAXJOBS), f, n
+    return (f - peak >= MARGIN and n < MAXJOBS and cooling(card) <= 0), f, n
 
 
 if __name__ == "__main__":

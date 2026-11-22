@@ -17,7 +17,7 @@ def note_oom(card, secs=OOM_COOLDOWN):
 
 
 def cooling(card):
-    try: return float(json.load(open(COOLDOWN_FILE)).get(str(card), 0)) - time.time()
+    try: return min(float(json.load(open(COOLDOWN_FILE)).get(str(card), 0)) - time.time(), OOM_COOLDOWN)       # capped: a wrapper started under an older, longer setting cannot hold a card longer than the current rule
     except Exception: return 0.0
 
 

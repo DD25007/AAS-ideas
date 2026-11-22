@@ -64,12 +64,12 @@ def input_hw(args, h, w):
 
 # ------------------------------------------------------------------ hook
 def _install_loss_trace(args):
-    """records float(loss) of the first N scalar backward() calls (reads the value only; no change to any computation)"""
+    """records float(loss) of the first N one-element backward() calls (reads the value only; no change to any computation)"""
     import torch
     n = args.ub_loss_trace; rec = []; orig = torch.Tensor.backward; path = f"{args.ub_run_dir}/loss_trace.json"; calls = {"n": 0, "dims": {}}
     def bw(self, *a, **k):
-        calls["n"] += 1; calls["dims"][str(self.dim())] = calls["dims"].get(str(self.dim()), 0) + 1
-        if len(rec) < n and self.dim() == 0:
+        calls["n"] += 1; _k = f"{self.dim()}:{self.numel()}"; calls["dims"][_k] = calls["dims"].get(_k, 0) + 1
+        if len(rec) < n and self.numel() == 1:      # a scalar or a one-element tensor (ICE's loss has shape (1,): found 22 Nov, its first G-hook-off traces were empty)
             rec.append(float(self.detach().cpu()))
             if len(rec) == n: json.dump(rec, open(path, "w"))
         return orig(self, *a, **k)

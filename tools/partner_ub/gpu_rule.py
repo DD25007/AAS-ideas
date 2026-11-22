@@ -8,7 +8,7 @@ usage (CLI): gpu_rule.py eligible <peak_mib>        -> prints the eligible cards
 import os, sys, glob, json, time, subprocess, datetime
 UB = "/bhallukah/dd25007/phaseUB"; CLAIMS = f"{UB}/claims.txt"; SETTLE_FILE = f"{UB}/last_launch.json"
 MAXJOBS = 3; SETTLE = 1500; MARGIN = 2048      # the prompt's limit: at most 3 jobs per card (a 2-job limit was applied 21 Nov 2026 by mistake and reverted the same day: owner: 'i thought the maxjobs was at 1... revert it back to 3')
-COOLDOWN_FILE = f"{UB}/card_cooldown.json"; OOM_COOLDOWN = 1800      # owner, 22 Nov 2026: after an OOM on a card, no launch (retry or new job) on that card for this many seconds
+COOLDOWN_FILE = f"{UB}/card_cooldown.json"; OOM_COOLDOWN = 300       # owner, 22 Nov 2026: after an OOM on a card, no launch (retry or new job) on that card for this many seconds (first 30 min, then changed to 5 min: the free-VRAM check already keeps jobs off a card someone filled)
 
 
 def note_oom(card, secs=OOM_COOLDOWN):

@@ -73,6 +73,7 @@ class Run:
         flags = B["flags"].split() + (B.get("flags_student", "").split() if stage == "student" else [])
         epf = B.get("epochs_flag", "--epochs")
         if self.smoke: flags += [epf, str(self.smoke[0]), "--iters", str(self.smoke[1])] if a.base != "threec" else [epf, str(self.smoke[0]), "--iters", str(self.smoke[1])]
+        if self.smoke and a.base == "threec" and self.smoke[0] >= 2: flags += ["--warmup-iters", "1"]       # 3C smokes of >= 2 epochs: epoch 0 = DBSCAN warm-up, epoch 1 = HDC (the 10 warm-up epochs of the recipe would leave the HDC call site and the K estimate unexercised: found 22 Nov, G-K)
         mode = a.mode
         if stage == "student" and a.mode in ("aas", "q30"): mode = "aas_frozen"          # PurificationReID: questions only in the teacher stage, the student applies the teacher's constraints
         hook = ["--ub-hook", mode, "--ub-eps", str(B["eps"]), "--ub-run-dir", sd, "--ub-resume", "latest"]

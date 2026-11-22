@@ -42,7 +42,8 @@ class Run:
 
     def hook_flags(self):
         if self.a.mode != "q30": return ""
-        import plan; return plan.q30_flags(self.a.base, self.a.recipe, self.a.seed, self.out)
+        import plan                  # a smoke run takes its budget numbers from the smoke `aas` run of the same base and recipe (2 epochs, cycles at 0 and 1)
+        return plan.q30_flags(self.a.base, self.a.recipe, self.a.seed, self.out, f"{J.UB}/gates/smoke/{self.a.base}/{self.a.recipe}/aas" if self.smoke else None)
 
     def build_dir(self):
         """the patched copy of the base (apply_patches.sh output) in the run tree; variant `nohook` = patches 01-03 only (no hook call site: G-hook-off's "run without the hook")"""

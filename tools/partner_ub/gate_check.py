@@ -55,14 +55,15 @@ def smoke(b):
 
 
 def hookoff(b):
-    d = f"{G}/hookoff/{b}"; T = {}
+    d = f"{G}/hookoff2/{b}"; T = {}
     for tag in ("nohook_a", "off", "nohook_b"):
         f = glob.glob(f"{d}/{tag}/**/loss_trace.json", recursive=True)
         if not f: return dict(gate="G-hook-off", base=b, ok=None, why=f"no loss trace for {tag} yet")
-        T[tag] = json.load(open(sorted(f)[0]))
+        T[tag] = json.load(open(sorted(f, key=lambda p: ("stage_teacher" not in p, p))[0]))          # PurificationReID: the teacher stage (the student starts from the teacher's outputs)
     n = min(len(v) for v in T.values()); A, O, B = T["nohook_a"][:n], T["off"][:n], T["nohook_b"][:n]
     mx = lambda x, y: max(abs(p - q) for p, q in zip(x, y)) if n else float("nan")
     d_off, d_ab = mx(O, A), mx(A, B)
+    cards = {t: None for t in T}
     ok = d_off == 0.0 or (d_ab > 0.0 and d_off <= d_ab)
     return dict(gate="G-hook-off", base=b, ok=bool(ok), n_losses=n, max_abs_diff_off_vs_A=d_off, max_abs_diff_A_vs_B=d_ab, bit_equal=bool(d_off == 0.0), deterministic_base=bool(d_ab == 0.0))
 

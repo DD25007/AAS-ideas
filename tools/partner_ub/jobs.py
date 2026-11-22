@@ -16,7 +16,7 @@ BASES = {
                          epochs=50, eps=0.6, k1=30, k2=6, ckpt="checkpoint_final.pth.tar", stages=("teacher", "student")),
     "rtmem": dict(script="examples/RTMem_train_usl.py", flags="-b 256 -a resnet50 --iters 200 --eps 0.5 --num-instances 16 -j 6", epochs=50, eps=0.5, k1=30, k2=6, ckpt="checkpoint_final.pth.tar", stages=("main",)),
     "threec": dict(script="CCC/main.py", flags="--iters 200 --num-epochs 60 --warmup-iters 10 --warmup-with-dbscan --dbscan-eps 0.6 --arch resnet50 --resnet-pretrained V1 --pooling-type gem "
-                          "--hdc-outlier --hdc-centroids --hdc-init k-means++2 --cm-mode hd_camera --loss-with-camera --num-workers 6", epochs=60, eps=0.6, k1=30, k2=6,
+                          "--hdc-outlier --hdc-centroids --hdc-init k-means++2 --cm-mode hd_camera --loss-with-camera --num-workers 6", epochs=60, eps=0.6, k1=30, k2=6, epochs_flag="--num-epochs",
                    ckpt="checkpoint_final.pth.tar", stages=("main",)),
 }
 

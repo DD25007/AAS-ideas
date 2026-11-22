@@ -22,11 +22,15 @@ def smoke():
 
 
 def hookoff():
+    """G-hook-off, addendum 2: the three runs of a base (without the hook call site A, hook `off`, A again B) run ONE AFTER THE OTHER ON THE SAME CARD (the first run picks the card; the others wait for it).
+    Run 1 (hookoff/, three different cards) is kept for the record: it compared runs made on different cards, which differ in their own right (clustering at epoch 0: 806 vs 805 clusters)."""
     L = []
     for b in BASES:
-        base = f"{J.UB}/gates/hookoff/{b}"
-        for tag, var, mode in (("nohook_a", "nohook", "off"), ("off", "full", "off"), ("nohook_b", "nohook", "off")):
-            L.append(dict(name=f"H_{b}_{tag}", part="gates", base=b, recipe="256x128", mode=mode, seed=0, peak=SMOKE_PEAK[b], smoke="1:50", loss_trace=50, variant=var, out=f"{base}/{tag}", no_post=True))
+        base = f"{J.UB}/gates/hookoff2/{b}"; prev = None
+        for tag, var in (("nohook_a", "nohook"), ("off", "full"), ("nohook_b", "nohook")):
+            j = dict(name=f"H2_{b}_{tag}", part="gates", base=b, recipe="256x128", mode="off", seed=0, peak=SMOKE_PEAK[b], smoke="1:50", loss_trace=50, variant=var, out=f"{base}/{tag}", no_post=True)
+            if prev: j["deps"] = [prev]; j["card_of"] = f"H2_{b}_nohook_a"
+            L.append(j); prev = j["name"]
     return L
 
 

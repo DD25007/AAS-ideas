@@ -63,6 +63,10 @@ def main():
             el, info = cache[pk]
             if not el: continue
             card = el[0]
+            if j.get("card_of"):                                   # G-hook-off (addendum 2): the three runs of a base share ONE card, so the card of the base's first run is the only candidate
+                ref = st["launched"].get(j["card_of"], {}).get("card")
+                if ref is None or ref not in el: continue
+                card = ref
             cmd = [PY, f"{TREE}/tools/partner_ub/run_job.py", "--part", j["part"], "--base", j["base"], "--recipe", j["recipe"], "--mode", j["mode"], "--seed", str(j["seed"]), "--card", str(card), "--peak", str(pk), "--tree", TREE, "--out", j["out"]]
             if j.get("smoke"): cmd += ["--smoke", j["smoke"]]
             if j.get("smoke_cycle"): cmd += ["--smoke-cycle", j["smoke_cycle"]]
@@ -70,6 +74,7 @@ def main():
                 if j.get(k) is not None: cmd += [fl, str(j[k])]
             if j.get("no_post"): cmd += ["--no-post"]
             if j.get("ub_k"): cmd += ["--ub-k", j["ub_k"]]
+            if j.get("card_of"): cmd += ["--pin-card"]
             log("launch", j["name"], "card", card, "free", info["free"].get(card), "peak", pk, " ".join(cmd[2:]))
             if a.dry: continue
             os.makedirs(j["out"], exist_ok=True)

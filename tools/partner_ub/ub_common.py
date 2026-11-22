@@ -66,13 +66,19 @@ def input_hw(args, h, w):
 def _install_loss_trace(args):
     """records float(loss) of the first N scalar backward() calls (reads the value only; no change to any computation)"""
     import torch
-    n = args.ub_loss_trace; rec = []; orig = torch.Tensor.backward; path = f"{args.ub_run_dir}/loss_trace.json"
+    n = args.ub_loss_trace; rec = []; orig = torch.Tensor.backward; path = f"{args.ub_run_dir}/loss_trace.json"; calls = {"n": 0, "dims": {}}
     def bw(self, *a, **k):
+        calls["n"] += 1; calls["dims"][str(self.dim())] = calls["dims"].get(str(self.dim()), 0) + 1
         if len(rec) < n and self.dim() == 0:
             rec.append(float(self.detach().cpu()))
             if len(rec) == n: json.dump(rec, open(path, "w"))
         return orig(self, *a, **k)
     torch.Tensor.backward = bw
+    import atexit
+    def dump():                      # a run that ends before N scalar backward() calls still leaves what it recorded + the call counts (diagnosis); loss_trace.json itself is only written when N were recorded
+        try: json.dump(dict(recorded=len(rec), wanted=n, backward_calls=calls["n"], by_dim=calls["dims"], losses=rec), open(f"{args.ub_run_dir}/loss_trace_diag.json", "w"))
+        except Exception: pass
+    atexit.register(dump)
 
 
 def make_hook(args, epochs, eps, rerank_k1=30, rerank_k2=6):

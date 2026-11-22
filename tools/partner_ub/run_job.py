@@ -109,7 +109,7 @@ class Run:
             ok, free, n = G.card_ok(self.a.card, self.a.peak)
             if ok: return free
             self.w(f"gate: {what} waits, card {self.a.card} free {free} MiB, jobs {n}, peak rule {self.a.peak}")
-            el, _ = G.eligible(self.a.peak)                       # another card that satisfies the whole rule right now (incl. the 1,500 s wait): move there instead of waiting for other users to leave this one
+            el = [] if getattr(self.a, "pin_card", False) else G.eligible(self.a.peak)[0]                       # another card that satisfies the whole rule right now (incl. the 1,500 s wait): move there instead of waiting for other users to leave this one
             if el:
                 self.w(f"gate: {what} moves from card {self.a.card} to card {el[0]} (the same rule holds there now)"); self.a.card = el[0]; G.mark_launch(el[0]); continue
             time.sleep(120 if not self.smoke else 30)
@@ -194,5 +194,6 @@ if __name__ == "__main__":
     ap.add_argument("--seed", type=int, required=True); ap.add_argument("--card", type=int, required=True); ap.add_argument("--tree", default=ROOT); ap.add_argument("--peak", type=int, default=20000)
     ap.add_argument("--smoke", default=None, help="EPOCHS:ITERS, a smoke run"); ap.add_argument("--smoke-cycle", default=None, help="smoke: hook cycle epochs, e.g. 0,1"); ap.add_argument("--out", default=None)
     ap.add_argument("--kill-after", type=int, default=None, help="smoke: simulated crash after this epoch (resume test)"); ap.add_argument("--variant", default="full", choices=["full", "nohook"]); ap.add_argument("--loss-trace", type=int, default=0); ap.add_argument("--no-post", action="store_true", help="smoke / gate runs that need no evaluation")
+    ap.add_argument("--pin-card", action="store_true", help="G-hook-off: never move to another card while waiting (the three runs of a base must share one card)")
     ap.add_argument("--ub-k", default="labelfree", choices=["labelfree", "oracle"], help="3C only: the oracle-K arm")
     a = ap.parse_args(); sys.exit(Run(a).go())

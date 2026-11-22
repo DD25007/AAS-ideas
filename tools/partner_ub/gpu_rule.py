@@ -83,7 +83,7 @@ def family_counts(mine):
     for p, (pp, st, cmd) in T.items():
         if st == "Z" or ("train_forkserver.py" not in cmd and "train_al.py" not in cmd) or "python" not in cmd.split(" ")[0]: continue
         if "train_forkserver.py" in T.get(pp, (0, "", ""))[2] or "train_al.py" in T.get(pp, (0, "", ""))[2]: continue
-        if mine_pids & set(ancestors(p, T)): continue
+        if p in mine_pids or (mine_pids & set(ancestors(p, T))): continue          # the claimed process itself (train_forkserver.py of our own repo's runs) is already counted by its claim: it was counted twice before 22 Nov 2026 11:30
         try:
             if not os.readlink(f"/proc/{p}/cwd").startswith("/storage/dd25007/AAS-ideas"): continue
             env = dict(x.split("=", 1) for x in open(f"/proc/{p}/environ", "rb").read().decode(errors="replace").split("\0") if "=" in x)

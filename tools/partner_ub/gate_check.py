@@ -63,9 +63,14 @@ def hookoff(b):
     n = min(len(v) for v in T.values()); A, O, B = T["nohook_a"][:n], T["off"][:n], T["nohook_b"][:n]
     mx = lambda x, y: max(abs(p - q) for p, q in zip(x, y)) if n else float("nan")
     d_off, d_ab = mx(O, A), mx(A, B)
-    cards = {t: None for t in T}
-    ok = d_off == 0.0 or (d_ab > 0.0 and d_off <= d_ab)
-    return dict(gate="G-hook-off", base=b, ok=bool(ok), n_losses=n, max_abs_diff_off_vs_A=d_off, max_abs_diff_A_vs_B=d_ab, bit_equal=bool(d_off == 0.0), deterministic_base=bool(d_ab == 0.0))
+    if d_off == 0.0: return dict(gate="G-hook-off", base=b, ok=True, n_losses=n, max_abs_diff_off_vs_A=d_off, max_abs_diff_A_vs_B=d_ab, bit_equal=True, deterministic_base=bool(d_ab == 0.0))
+    # off is not bit-equal to A (addendum 4, 22 Nov 2026): the base's own spread is estimated from THREE runs without the hook (A, B, C): pass iff off is as close to its nearest no-hook run as the no-hook runs are to each other
+    f = glob.glob(f"{d}/nohook_c/**/loss_trace.json", recursive=True)
+    if not f: return dict(gate="G-hook-off", base=b, ok=None, why="off differs from nohook_a; waiting for nohook_c (addendum 4)", max_abs_diff_off_vs_A=d_off, max_abs_diff_A_vs_B=d_ab)
+    C = json.load(open(sorted(f, key=lambda p: ("stage_teacher" not in p, p))[0]))[:n]; N = dict(A=A, B=B, C=C)
+    spread = max(mx(N[x], N[y]) for x, y in (("A", "B"), ("A", "C"), ("B", "C"))); near = {k: mx(O, v) for k, v in N.items()}; dmin = min(near.values())
+    ok = spread > 0.0 and dmin <= spread
+    return dict(gate="G-hook-off", base=b, ok=bool(ok), n_losses=n, max_abs_diff_off_vs_A=d_off, max_abs_diff_A_vs_B=d_ab, bit_equal=False, deterministic_base=bool(spread == 0.0), nohook_spread_3runs=spread, off_to_nohook=near, rule="addendum 4")
 
 
 def gk():

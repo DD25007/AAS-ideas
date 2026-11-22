@@ -27,7 +27,7 @@ def hookoff():
     L = []
     for b in BASES:
         base = f"{J.UB}/gates/hookoff2/{b}"; prev = None
-        for tag, var in (("nohook_a", "nohook"), ("off", "full"), ("nohook_b", "nohook")):
+        for tag, var in (("nohook_a", "nohook"), ("off", "full"), ("nohook_b", "nohook"), ("nohook_c", "nohook")):      # nohook_c: addendum 4 (a third run without the hook, to estimate the base's own run-to-run spread)
             j = dict(name=f"H2_{b}_{tag}", part="gates", base=b, recipe="256x128", mode="off", seed=0, peak=SMOKE_PEAK[b], smoke="1:50", loss_trace=50, variant=var, out=f"{base}/{tag}", no_post=True)
             if prev: j["deps"] = [prev]; j["card_of"] = f"H2_{b}_nohook_a"
             L.append(j); prev = j["name"]

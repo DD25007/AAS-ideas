@@ -112,7 +112,7 @@ class Run:
             self.w(f"gate: {what} waits, card {self.a.card} free {free} MiB, jobs {n}, peak rule {self.a.peak}")
             el = [] if getattr(self.a, "pin_card", False) else G.eligible(self.a.peak)[0]                       # another card that satisfies the whole rule right now (incl. the 1,500 s wait): move there instead of waiting for other users to leave this one
             if el:
-                self.w(f"gate: {what} moves from card {self.a.card} to card {el[0]} (the same rule holds there now)"); self.a.card = el[0]; G.mark_launch(el[0]); continue
+                self.w(f"gate: {what} moves from card {self.a.card} to card {el[0]} (the same rule holds there now)"); self.a.card = el[0]; G.mark_launch(el[0], os.getpid(), self.a.peak); continue
             time.sleep(30)
 
     def run_group(self, cmd, cwd, logpath, label):
@@ -120,7 +120,7 @@ class Run:
         env = self.env()
         with open(logpath, "ab") as lf:
             p = subprocess.Popen(cmd, cwd=cwd, env=env, start_new_session=True, stdout=lf, stderr=subprocess.STDOUT)
-        G.add_claim(p.pid, f"UB:{self.name}:{label}", self.a.card)
+        G.add_claim(p.pid, f"UB:{self.name}:{label}", self.a.card); G.mark_launch(self.a.card, os.getpid(), self.a.peak)       # the reservation (peak minus what the tree uses) restarts with every GPU process
         self.w(f"launch {label} pid {p.pid} (own process group) card {self.a.card} free_before {free} MiB peak_rule {self.a.peak}")
         stop = threading.Event(); self.vram_sampler(p.pid, stop, 5 if self.smoke else 30)
         def term(sig, fr):

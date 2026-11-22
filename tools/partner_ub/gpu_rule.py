@@ -2,12 +2,13 @@
   - at most MAXJOBS = 3 jobs per card across the whole AAS-ideas family: my live claims + every other live family training job on the card (python train_al.py / train_forkserver.py whose cwd is under
     /storage/dd25007/AAS-ideas* and whose CUDA_VISIBLE_DEVICES is the card, not a child of a counted job) + live claims of other phases (read only) + every distinct GPU compute process of this user (independent count);
   - launch only if, read from nvidia-smi immediately before the launch, free memory - peak >= 2 GiB;
-  - after a launch on a card, that card is not considered again for SETTLE = 1,500 s;
+  - (owner, 22 Nov 2026, replaces the 1,500 s wait after a launch) a launched job RESERVES its peak on its card until it has been running RESERVE_WINDOW seconds: reserved = max(0, peak - what its process tree uses now),
+    subtracted from the card's free memory, so a card can take its 2nd and 3rd job at once when free - reserved - new peak >= 2 GiB;
   - claims: ONE claims file (CLAIMS), '<pid> <job> card=<c> start=<iso>'; no lock directory; nothing here ever kills a process.
 usage (CLI): gpu_rule.py eligible <peak_mib>        -> prints the eligible cards (free - peak >= 2048, < 3 jobs, settled), best fit first"""
 import os, sys, glob, json, time, subprocess, datetime
-UB = "/bhallukah/dd25007/phaseUB"; CLAIMS = f"{UB}/claims.txt"; SETTLE_FILE = f"{UB}/last_launch.json"
-MAXJOBS = 3; SETTLE = 1500; MARGIN = 2048      # the prompt's limit: at most 3 jobs per card (a 2-job limit was applied 21 Nov 2026 by mistake and reverted the same day: owner: 'i thought the maxjobs was at 1... revert it back to 3')
+UB = "/bhallukah/dd25007/phaseUB"; CLAIMS = f"{UB}/claims.txt"; SETTLE_FILE = f"{UB}/last_launch.json"; RESERVE_FILE = f"{UB}/reservations.json"
+MAXJOBS = 3; RESERVE_WINDOW = 1500; MARGIN = 2048      # the prompt's limit: at most 3 jobs per card (a 2-job limit was applied 21 Nov 2026 by mistake and reverted the same day: owner: 'i thought the maxjobs was at 1... revert it back to 3')
 COOLDOWN_FILE = f"{UB}/card_cooldown.json"; OOM_COOLDOWN = 300       # owner, 22 Nov 2026: after an OOM on a card, no launch (retry or new job) on that card for this many seconds (first 30 min, then changed to 5 min: the free-VRAM check already keeps jobs off a card someone filled)
 
 
@@ -69,11 +70,42 @@ def write_claims(cl):
 
 def add_claim(pid, job, card):
     cl = [c for c in my_claims() if c["pid"] != pid]; cl.append(dict(pid=pid, job=job, card=card, start=datetime.datetime.now().isoformat(timespec="seconds"))); write_claims(cl)
-    d = json.load(open(SETTLE_FILE)) if os.path.exists(SETTLE_FILE) else {}; d[str(card)] = time.time(); json.dump(d, open(SETTLE_FILE, "w"))
 
 
-def mark_launch(card):
-    d = json.load(open(SETTLE_FILE)) if os.path.exists(SETTLE_FILE) else {}; d[str(card)] = time.time(); json.dump(d, open(SETTLE_FILE, "w"))
+def mark_launch(card, pid, peak):
+    """record (atomically) that process `pid` (a wrapper) starts using `card` now and may grow to `peak` MiB: reserved until it has run RESERVE_WINDOW seconds"""
+    import fcntl
+    with open(RESERVE_FILE + ".lock", "w") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        try: d = json.load(open(RESERVE_FILE))
+        except Exception: d = {}
+        d = {k: v for k, v in d.items() if alive(int(k))}; d[str(pid)] = dict(card=int(card), peak=int(peak), t=time.time())
+        tmp = RESERVE_FILE + f".{os.getpid()}.tmp"; json.dump(d, open(tmp, "w")); os.replace(tmp, RESERVE_FILE)
+
+
+def gpu_used_by(T):
+    """{(card, pid): MiB} of every GPU compute process (nvidia-smi), for the reservation arithmetic"""
+    uu = {}
+    for l in sh(["nvidia-smi", "--query-gpu=index,uuid", "--format=csv,noheader"]).splitlines():
+        if "," in l: i, u = l.split(","); uu[u.strip()] = int(i)
+    out = {}
+    for l in sh(["nvidia-smi", "--query-compute-apps=gpu_uuid,pid,used_memory", "--format=csv,noheader,nounits"]).splitlines():
+        t = [x.strip() for x in l.split(",")]
+        if len(t) == 3 and t[1].isdigit() and t[2].isdigit() and t[0] in uu: out[(uu[t[0]], int(t[1]))] = int(t[2])
+    return out
+
+
+def reserved(exclude_pid=None):
+    """{card: MiB} still to be taken by my launched jobs that are inside their RESERVE_WINDOW: peak minus what the job's process tree already uses (never negative)"""
+    try: d = json.load(open(RESERVE_FILE))
+    except Exception: return {}
+    T = procs(); used = gpu_used_by(T); out = {}
+    for k, v in d.items():
+        pid = int(k)
+        if pid == exclude_pid or not alive(pid) or time.time() - v["t"] > RESERVE_WINDOW: continue
+        mine = sum(m for (c, p), m in used.items() if c == v["card"] and (p == pid or pid in ancestors(p, T)))
+        out[v["card"]] = out.get(v["card"], 0) + max(0, v["peak"] - mine)
+    return out
 
 
 def family_counts(mine):
@@ -135,22 +167,22 @@ def free_mib():
     return {int(l.split(",")[0]): int(l.split(",")[1]) for l in sh(["nvidia-smi", "--query-gpu=index,memory.free", "--format=csv,noheader,nounits"]).splitlines() if l.strip()}
 
 
-def eligible(peak, ignore_settle=False):
+def eligible(peak, ignore_settle=False):          # ignore_settle kept for old callers (no effect)
     """cards that satisfy the rule right now, best fit (least free memory that still fits) first"""
     mine = my_claims(); cnt = family_counts(mine)
     for c, n in user_gpu_jobs().items(): cnt[c] = max(cnt.get(c, 0), n)
-    fr = free_mib(); last = json.load(open(SETTLE_FILE)) if os.path.exists(SETTLE_FILE) else {}; out = []
+    fr = free_mib(); rs = reserved(); out = []
     for g, f in fr.items():
+        f -= rs.get(g, 0)
         if cnt.get(g, 0) >= MAXJOBS or f - peak < MARGIN: continue
         if cooling(g) > 0: continue                            # an OOM happened on this card less than OOM_COOLDOWN seconds ago
-        if not ignore_settle and time.time() - last.get(str(g), 0) < SETTLE: continue
         out.append((f, g))
-    return [g for f, g in sorted(out)], dict(free=fr, jobs=cnt)
+    return [g for f, g in sorted(out)], dict(free=fr, reserved=rs, jobs=cnt)
 
 
 def card_ok(card, peak):
     """re-read immediately before a launch on `card` (the wrapper calls this before every GPU process it starts)"""
-    f = free_mib()[card]; cnt = family_counts(my_claims()); n = max(cnt.get(card, 0), user_gpu_jobs().get(card, 0))
+    f = free_mib()[card] - reserved(exclude_pid=os.getpid()).get(card, 0); cnt = family_counts(my_claims()); n = max(cnt.get(card, 0), user_gpu_jobs().get(card, 0))
     return (f - peak >= MARGIN and n < MAXJOBS and cooling(card) <= 0), f, n
 
 

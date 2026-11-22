@@ -79,7 +79,7 @@ def main():
             if a.dry: continue
             os.makedirs(j["out"], exist_ok=True)
             p = subprocess.Popen(cmd, cwd=TREE, start_new_session=True, stdout=open(f"{j['out']}/wrapper.stdout", "ab"), stderr=subprocess.STDOUT)
-            st["launched"][j["name"]] = dict(pid=p.pid, card=card, t=now()); G.mark_launch(card); json.dump(st, open(STATE, "w"), indent=1)
+            st["launched"][j["name"]] = dict(pid=p.pid, card=card, t=now()); G.mark_launch(card, p.pid, pk); json.dump(st, open(STATE, "w"), indent=1)
             cache.clear()
         if not pending: log("all jobs finished"); break
         if a.dry: break

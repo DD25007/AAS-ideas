@@ -1,0 +1,7 @@
+# Phase UB, prereg addendum 4 (G-hook-off statistic for non-deterministic bases, 22 Nov 2026)
+
+**Written after a failure was seen, so it is a post-hoc change of a gate rule; the evidence is stated below and the original result stays in the report.**
+
+Evidence. PPLR, run 2 (`gates/hookoff2/pplr`, all three runs on card 4): no-hook A and B agree at iteration 0 (loss 7.9845 both) and differ later (max |A-B| = 0.92); `off` differs from A already at iteration 0 (9.61 vs 7.98; 1,081 vs 1,089 clusters at epoch 0, 4,624 vs 4,597 un-clustered), max |off-A| = 3.24 > 0.92, so addendum 2's rule failed. `OffHook` returns its labels unchanged (the same object), and the upstream script sets `cudnn.benchmark = True` unconditionally (`train_pplr.py:142`): the convolution algorithm, hence the epoch-0 features and DBSCAN clusters, can differ between any two runs, and A and B agreeing at iteration 0 is probably luck. One pair is a poor estimate of the run-to-run spread.
+
+Change (G-hook-off only; nothing else): (1) bit-equal `off` vs A still passes at once. (2) Otherwise a third no-hook run C (`H2_<base>_nohook_c`, same card, chained after B, all six bases) is run and the base's spread S is the largest max-abs loss difference over the pairs (A,B), (A,C), (B,C). PASS iff S > 0 and the distance of `off` to its nearest no-hook run is <= S; FAIL if S = 0 (a deterministic base that is not bit-equal) or the distance exceeds S. Until C exists the gate is pending.

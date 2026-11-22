@@ -113,7 +113,7 @@ class Run:
             el = [] if getattr(self.a, "pin_card", False) else G.eligible(self.a.peak)[0]                       # another card that satisfies the whole rule right now (incl. the 1,500 s wait): move there instead of waiting for other users to leave this one
             if el:
                 self.w(f"gate: {what} moves from card {self.a.card} to card {el[0]} (the same rule holds there now)"); self.a.card = el[0]; G.mark_launch(el[0]); continue
-            time.sleep(120 if not self.smoke else 30)
+            time.sleep(30)
 
     def run_group(self, cmd, cwd, logpath, label):
         free = self.wait_gate(label)

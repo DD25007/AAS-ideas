@@ -83,7 +83,7 @@ def main():
             cache.clear()
         if not pending: log("all jobs finished"); break
         if a.dry: break
-        time.sleep(60)
+        time.sleep(15)                       # owner 22 Nov: shorter gap before a freed card is noticed (was 60 s)
 
 
 main()

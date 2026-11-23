@@ -107,6 +107,17 @@
  
  
  class MemoryTable(object):
+--- a/CCC/HDC/distances.py
++++ b/CCC/HDC/distances.py
+@@ -4,7 +4,7 @@
+ 
+ 
+ def _complex(X, alpha):
+-    return 1 / np.sqrt(2) * np.complex64(np.cos(alpha * np.pi * X) + 1j * np.sin(alpha * np.pi * X))
++    return np.float32(1 / np.sqrt(2)) * np.complex64(np.cos(alpha * np.pi * X) + 1j * np.sin(alpha * np.pi * X))  # Phase UB: NumPy 2 (NEP 50) promotes a float64 scalar times a complex64 array to complex128; upstream (NumPy 1, value-based casting) kept complex64, which the Cython kernel _harmonic_discrepancy requires (float32)
+ 
+ 
+ def euler_cosine_distances(X, Y, alpha=1.9):
 --- a/CCC/HDC/HDC_fix2.py
 +++ b/CCC/HDC/HDC_fix2.py
 @@ -1,9 +1,13 @@

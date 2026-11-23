@@ -72,14 +72,14 @@ def add_claim(pid, job, card):
     cl = [c for c in my_claims() if c["pid"] != pid]; cl.append(dict(pid=pid, job=job, card=card, start=datetime.datetime.now().isoformat(timespec="seconds"))); write_claims(cl)
 
 
-def mark_launch(card, pid, peak):
+def mark_launch(card, pid, peak, hold=None):
     """record (atomically) that process `pid` (a wrapper) starts using `card` now and may grow to `peak` MiB: reserved until it has run RESERVE_WINDOW seconds"""
     import fcntl
     with open(RESERVE_FILE + ".lock", "w") as lk:
         fcntl.flock(lk, fcntl.LOCK_EX)
         try: d = json.load(open(RESERVE_FILE))
         except Exception: d = {}
-        d = {k: v for k, v in d.items() if alive(int(k))}; d[str(pid)] = dict(card=int(card), peak=int(peak), t=time.time())
+        d = {k: v for k, v in d.items() if alive(int(k))}; d[str(pid)] = dict(card=int(card), peak=int(peak), t=time.time() - (RESERVE_WINDOW - hold if hold is not None else 0))      # hold: a TENTATIVE reservation (a waiting wrapper that moved cards) lasts only `hold` s
         tmp = RESERVE_FILE + f".{os.getpid()}.tmp"; json.dump(d, open(tmp, "w")); os.replace(tmp, RESERVE_FILE)
 
 

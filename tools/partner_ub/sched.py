@@ -23,6 +23,13 @@ def effective_peak(j):
     return int(j["peak"])
 
 
+def trainer_alive(out):
+    """True when a process of this user still runs a trainer on this run dir (--ub-run-dir / --save-state): launching a second wrapper would put two trainers on one run (found 23 Nov, ICE 256x128 s0)"""
+    try: ps = subprocess.run(["ps", "-u", str(os.getuid()), "-o", "args="], capture_output=True, text=True).stdout
+    except Exception: return False
+    return any((f"--ub-run-dir {out} " in l + " " or f"--ub-run-dir {out}/stage_" in l or f"--save-state {out}/state_save" in l or f"--logs-dir {out}/logs" in l) and "forkserver import" not in l and "run_job.py" not in l for l in ps.splitlines())
+
+
 def side_jobs(last):
     """CPU-only hand-offs run from the loop: the gate checker every 5 min, the Part 2 selection every 5 min (both idempotent)"""
     if time.time() - last < 300: return last
@@ -55,6 +62,7 @@ def main():
             if v and v.startswith("FINISHED"): continue
             if v in ("GAVE_UP", "EXIT0_NO_CKPT") and not (L and alive(L["pid"])): continue
             if L and alive(L["pid"]): continue                          # running
+            if trainer_alive(j["out"]): continue                         # a trainer of this run dir is alive (an orphan whose wrapper died): never start a second one on the same run
             if any(not (verdict(by[d]) or "").startswith("FINISHED") for d in j.get("deps", [])): pending += 1; continue
             pending += 1
             if any(not os.path.exists(p) for p in j.get("requires", [])): continue                  # a gate flag file (gates/PASS_<base>) that does not exist yet

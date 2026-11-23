@@ -121,7 +121,8 @@ class Run:
         env = self.env()
         with open(logpath, "ab") as lf:
             p = subprocess.Popen(cmd, cwd=cwd, env=env, start_new_session=True, stdout=lf, stderr=subprocess.STDOUT)
-        G.add_claim(p.pid, f"UB:{self.name}:{label}", self.a.card); G.mark_launch(self.a.card, os.getpid(), self.a.peak)       # the reservation (peak minus what the tree uses) restarts with every GPU process
+        try: G.add_claim(p.pid, f"UB:{self.name}:{label}", self.a.card); G.mark_launch(self.a.card, os.getpid(), self.a.peak)
+        except Exception as e: self.w("bookkeeping error (claims / reservation) ignored:", repr(e))        # a bookkeeping failure must never kill the wrapper while its trainer runs       # the reservation (peak minus what the tree uses) restarts with every GPU process
         self.w(f"launch {label} pid {p.pid} (own process group) card {self.a.card} free_before {free} MiB peak_rule {self.a.peak}")
         stop = threading.Event(); self.vram_sampler(p.pid, stop, 5 if self.smoke else 30)
         def term(sig, fr):

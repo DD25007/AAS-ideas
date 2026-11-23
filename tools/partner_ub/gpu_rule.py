@@ -62,14 +62,18 @@ def my_claims():
 
 
 def write_claims(cl):
-    os.makedirs(UB, exist_ok=True)
-    with open(CLAIMS + ".tmp", "w") as f:
+    """atomic rewrite of the claims file; the tmp file is unique per process (a shared '.tmp' made concurrent wrappers raise FileNotFoundError at os.replace: 23 Nov, it killed the wrapper of P1_ice_256x128_s0 after it had started its trainer)"""
+    os.makedirs(UB, exist_ok=True); tmp = f"{CLAIMS}.{os.getpid()}.tmp"
+    with open(tmp, "w") as f:
         for c in cl: f.write(f"{c['pid']} {c['job'].replace(' ', '_')} card={c['card']} start={c.get('start', '')}\n")
-    os.replace(CLAIMS + ".tmp", CLAIMS)
+    os.replace(tmp, CLAIMS)
 
 
 def add_claim(pid, job, card):
-    cl = [c for c in my_claims() if c["pid"] != pid]; cl.append(dict(pid=pid, job=job, card=card, start=datetime.datetime.now().isoformat(timespec="seconds"))); write_claims(cl)
+    import fcntl
+    with open(CLAIMS + ".lock", "w") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        cl = [c for c in my_claims() if c["pid"] != pid]; cl.append(dict(pid=pid, job=job, card=card, start=datetime.datetime.now().isoformat(timespec="seconds"))); write_claims(cl)
 
 
 def mark_launch(card, pid, peak, hold=None):

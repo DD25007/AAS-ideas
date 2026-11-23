@@ -107,9 +107,12 @@ def main():
             for s in SEEDS: put("part1", b, rc, "off", s)
     for s in SEEDS: put("part1k", "threec", "sq224", "off", s)
     sel = json.load(open(f"{UB}/part1_selection.json")) if os.path.exists(f"{UB}/part1_selection.json") else None
-    P2 = sel["selected"] if sel else []
+    P2 = sel["selected"] if sel else []; OTH = sel.get("others", []) if sel else []          # owner addendum 1: B-AAS and B-SKY on every other runnable base too
     for b in P2:
         for m in ("aas", "q30", "gt"):
+            for s in SEEDS: put("part2", b, "sq224", m, s)
+    for b in OTH:
+        for m in ("aas", "gt"):
             for s in SEEDS: put("part2", b, "sq224", m, s)
     cmp_ = phase_r(); ds_names = sorted(next(iter(cmp_["C0-SQ"].values()))["per_dataset"]); M = lambda key: [runs[key][s]["macro"] for s in sorted(runs.get(key, {}))]; full = lambda key: sorted(runs.get(key, {})) == list(SEEDS)
     for key in runs:
@@ -140,7 +143,7 @@ def main():
     rd_ = {}
     if full(sp) and "C0-SQ" in cmp_:
         C0 = [cmp_["C0-SQ"][s]["macro"] for s in SEEDS]; t = compare(C0, M(sp)); t["verdict"] = "HELPS" if (t["diff"] >= MDE and t["p"] <= PMIN) else "NO HELP DETECTED"; rd_["AAS-HELPS-SPCL"] = t
-    for b in P2:
+    for b in P2 + OTH:
         k0, ka, kq, kg = (f"part1/{b}/sq224/off", f"part2/{b}/sq224/aas", f"part2/{b}/sq224/q30", f"part2/{b}/sq224/gt"); x = {}
         if full(k0) and full(ka):
             t = compare(M(ka), M(k0)); t["verdict"] = "HELPS" if (t["diff"] >= MDE and t["p"] <= PMIN) else "NO HELP DETECTED"; x["AAS-HELPS-B"] = t
@@ -157,10 +160,28 @@ def main():
                     if full(kk): x["gap_closed"][nm] = float((np.mean(M(kk)) - b0) / (sky - b0))
             if full(sp) and all(len(cmp_[n]) == 4 for n in ("C0-SQ", "Q30-SQ", "SKY-SQ")):
                 s0, sk = np.mean(M(sp)), np.mean([cmp_["SKY-SQ"][s]["macro"] for s in SEEDS]); x["gap_closed_spcl"] = {"AAS": float((np.mean([cmp_["C0-SQ"][s]["macro"] for s in SEEDS]) - s0) / (sk - s0)), "Q30": float((np.mean([cmp_["Q30-SQ"][s]["macro"] for s in SEEDS]) - s0) / (sk - s0))}
+        if full(k0) and full(kg):
+            u, g_ = np.array(M(k0)), np.array(M(kg)); x["ceiling"] = dict(sky_mean=float(g_.mean()), sky_sd=float(g_.std(ddof=1)), usl_mean=float(u.mean()), room=float(g_.mean() - u.mean()), sky_sq=float(np.mean([cmp_["SKY-SQ"][s]["macro"] for s in SEEDS])))
+            if full(ka): a_ = np.array(M(ka)); x["aas_gap_closed"] = dict(ratio_of_means=float((a_.mean() - u.mean()) / (g_.mean() - u.mean())) if g_.mean() > u.mean() else None, mean_over_seeds=float(np.mean((a_ - u) / (g_ - u))) if (g_ > u).all() else None, gain=float(a_.mean() - u.mean()))
         if full(ka): x["pairs_asked_AAS"] = dict(base=float(np.mean([runs[ka][s]["pairs"] for s in SEEDS])), spcl_C0SQ=float(np.mean([cmp_["C0-SQ"][s]["pairs"] for s in SEEDS])))
         if full(kq): x["Q30_questions_per_seed"] = {s: runs[kq][s]["merge_questions"] for s in SEEDS}
         rd_[b] = x
     res["readings"] = rd_
+    # owner addendum 1: across bases (descriptive, 7 points: the bases with B-AAS and B-SKY + SpCL), Spearman rho only
+    def ranks(v):
+        v = np.asarray(v, float); o = np.argsort(v); r = np.empty(len(v)); r[o] = np.arange(len(v)); 
+        for u_ in np.unique(v): r[v == u_] = r[v == u_].mean()
+        return r
+    def rho(a, b): return float(np.corrcoef(ranks(a), ranks(b))[0, 1]) if len(a) >= 3 else None
+    pts = {}
+    for b in P2 + OTH:
+        x = rd_.get(b, {})
+        if "aas_gap_closed" in x: pts[b] = dict(usl=x["ceiling"]["usl_mean"], gain=x["aas_gap_closed"]["gain"], room=x["ceiling"]["room"])
+    if full(sp) and all(len(cmp_[n]) == 4 for n in ("C0-SQ", "SKY-SQ")):
+        s0 = float(np.mean(M(sp))); pts["spcl"] = dict(usl=s0, gain=float(np.mean([cmp_["C0-SQ"][s]["macro"] for s in SEEDS]) - s0), room=float(np.mean([cmp_["SKY-SQ"][s]["macro"] for s in SEEDS]) - s0))
+    ab = dict(points=pts, n=len(pts), note="descriptive; Spearman rho only, no test; needed merges (Phase UB-D) not available here")
+    if len(pts) >= 3: ab["rho_gain_vs_usl"] = rho([p["gain"] for p in pts.values()], [p["usl"] for p in pts.values()]); ab["rho_gain_vs_room"] = rho([p["gain"] for p in pts.values()], [p["room"] for p in pts.values()])
+    res["across_bases"] = ab
     # 3C oracle K (descriptive)
     ok_ = "part1k/threec/sq224/off"
     if runs.get(ok_) and full("part1/threec/sq224/off"): res["oracleK"] = dict(oracle=M(ok_), labelfree=M("part1/threec/sq224/off"), diff=float(np.mean(M(ok_)) - np.mean(M("part1/threec/sq224/off"))), note="descriptive, outside every reading (the oracle K reads the ground truth)")

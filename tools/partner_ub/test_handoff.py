@@ -39,9 +39,14 @@ case("waits while a sq224 run has not ended", not os.path.exists(f"{ub}/part1_se
 # 2 normal: selects the two highest, queues 24 jobs, Q30 depends on AAS of the same seed
 ub = tree(dict(clustercontrast=50.0, pplr=45.0, ice=41.0)); r = run("auto_part2.py", ub); sel = json.load(open(f"{ub}/part1_selection.json")); jobs = json.load(open(f"{ub}/sched/jobs.json")); p2 = [j for j in jobs if j["part"] == "part2"]
 case("selects the two highest bases", sel["selected"] == ["clustercontrast", "pplr"])
-case("queues 24 Part 2 jobs (2 bases x 3 arms x 4 seeds)", len(p2) == 24 and {j["mode"] for j in p2} == {"aas", "q30", "gt"})
+sb = {b for b in ("clustercontrast", "pplr")}; p2s = [j for j in p2 if j["base"] in sb]; p2o = [j for j in p2 if j["base"] not in sb]
+case("queues 24 jobs for the two selected bases (3 arms x 4 seeds) and, owner addendum 1, 32 for the other four (AAS + SKY x 4 seeds, no Q30)", len(p2s) == 24 and {j["mode"] for j in p2s} == {"aas", "q30", "gt"} and len(p2o) == 32 and {j["mode"] for j in p2o} == {"aas", "gt"} and {j["base"] for j in p2o} == {"ice", "purification", "rtmem", "threec"})
+case("others: prio 1.5 + 0.01 x rank, highest USL mean first (ice 41 first); selected bases prio 1", all(j["prio"] == 1 for j in p2s) and min(j["prio"] for j in p2o if j["base"] == "ice") == 1.5 and all(1.5 < j["prio"] < 2 for j in p2o if j["base"] != "ice") and sel["others"][0] == "ice" and sel["skipped"] == {})
 case("B-Q30 seed s depends on B-AAS seed s", all(j["deps"] == [j["name"].replace("Q30", "AAS")] for j in p2 if j["mode"] == "q30") and all("deps" not in j for j in p2 if j["mode"] != "q30"))
-run("auto_part2.py", ub); case("idempotent (second call adds nothing)", len([j for j in json.load(open(f"{ub}/sched/jobs.json")) if j["part"] == "part2"]) == 24)
+run("auto_part2.py", ub); case("idempotent (second call adds nothing)", len([j for j in json.load(open(f"{ub}/sched/jobs.json")) if j["part"] == "part2"]) == 56)
+# 2b skip rule: a base more than 5 pp below SpCL-USL-SQ, a base with a failed seed -> skipped and listed, nothing launched for it
+ub = tree(dict(clustercontrast=50.0, pplr=45.0, ice=41.0, rtmem=30.0, threec=42.0), over={("purification", 2): dict(verdict="GAVE_UP", no_eval=True)}); run("auto_part2.py", ub); sel = json.load(open(f"{ub}/part1_selection.json")); jobs = json.load(open(f"{ub}/sched/jobs.json"))
+case("skip rule: rtmem (30 < 40 - 5) and purification (failed seed) skipped with reasons; ice, threec queued", set(sel["skipped"]) == {"rtmem", "purification"} and "5 pp" in sel["skipped"]["rtmem"] and "fewer than four" in sel["skipped"]["purification"] and sel["others"] == ["threec", "ice"] and not any(j["base"] in ("rtmem", "purification") and j["part"] == "part2" for j in jobs))
 # 3 a selected base has a GAVE_UP seed -> NOT RUNNABLE -> stop
 ub = tree(dict(clustercontrast=50.0, pplr=45.0), over={("clustercontrast", 2): dict(verdict="GAVE_UP", no_eval=True)}); run("auto_part2.py", ub)
 case("a base with a failed seed cannot be selected (its mean is undefined); next two take over", json.load(open(f"{ub}/part1_selection.json"))["selected"][0] != "clustercontrast")
@@ -72,7 +77,10 @@ for s in range(4):
     for mode, m in (("aas", 58.0), ("q30", 66.0), ("gt", 70.0)):
         d = f"{ub}/part2/pplr/sq224/{mode}/s{s}"; fake_eval(d, m + s * 0.1); fake_rec(d, 60000 if mode != "q30" else 59000)
         if mode == "aas": fake_rec(d, 60000)
-json.dump(dict(selected=["pplr"], per_base={}), open(f"{ub}/part1_selection.json", "w"))
+for s in range(4):
+    for mode, m in (("aas", 52.0), ("gt", 66.0)):
+        d = f"{ub}/part2/ice/sq224/{mode}/s{s}"; fake_eval(d, m + s * 0.1); fake_rec(d, 60000)
+json.dump(dict(selected=["pplr"], others=["ice"], per_base={}), open(f"{ub}/part1_selection.json", "w"))
 r = subprocess.run([PY, f"{HERE}/collect.py"], env=dict(os.environ, UB_ROOT=ub, PYTHONHASHSEED="0"), capture_output=True, text=True); res = json.load(open(f"{ub}/ub_result.json")) if os.path.exists(f"{ub}/ub_result.json") else {}
 x = res.get("readings", {}).get("pplr", {})
 case("collect.py runs on a synthetic tree", r.returncode == 0 and bool(res))
@@ -81,5 +89,8 @@ case("AAS-HELPS-B and Q30-ON-B (pairs 59,000 <= 60,000) are positive", x.get("AA
 case("gap closed is computed from B-USL and B-SKY", abs(x.get("gap_closed", {}).get("AAS", -1) - (58.15 - 50.15) / (70.15 - 50.15)) < 1e-6)
 case("BASE-UNDER-AL / BASE-UNDER-Q30 use the Phase R comparators", x.get("BASE-UNDER-AL", {}).get("verdict") in ("BETTER", "WORSE", "NO DIFFERENCE DETECTED") and "BASE-UNDER-Q30" in x)
 
+xi = res.get("readings", {}).get("ice", {}); ab = res.get("across_bases", {})
+case("addendum 1: AAS-HELPS-B, BASE-UNDER-AL, gap closed and ceiling for a non-selected base (ice: USL 49.15, AAS 52.15, SKY 66.15)", xi.get("AAS-HELPS-B", {}).get("verdict") == "HELPS" and "BASE-UNDER-AL" in xi and "BASE-UNDER-Q30" not in xi and abs(xi["aas_gap_closed"]["ratio_of_means"] - (52.15 - 49.15) / (66.15 - 49.15)) < 1e-6 and abs(xi["ceiling"]["room"] - 17.0) < 1e-6)
+case("addendum 1: across-bases points (pplr, ice; spcl has no C0-SQ comparator here) are reported without a test", set(ab.get("points", {})) >= {"pplr", "ice"} and "test" not in json.dumps(ab).replace("no test", ""))
 print("\n".join([""]), end="")
 sys.exit(1 if fails else 0)

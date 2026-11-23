@@ -68,6 +68,24 @@ def main():
                 if nm in x: t = x[nm]; V.append(f"{nm} {NAME[b]}: {t['verdict']} (diff {t['diff']:+.2f}, p {t['p']:.4f}, g {t['hedges_g']:.2f})"); rows.append([NAME[b], nm, f(t["diff"]), f"{t['p']:.4f}", f(t["hedges_g"]), f(t["mean_a"]), f(t["mean_b"]), t["verdict"]])
             if "gap_closed" in x: V.append(f"gap closed {NAME[b]}: " + ", ".join(f"{k} {v:.2f}" for k, v in x["gap_closed"].items()) + (f"; SpCL: " + ", ".join(f"{k} {v:.2f}" for k, v in x["gap_closed_spcl"].items()) if "gap_closed_spcl" in x else ""))
             if "pairs_asked_AAS" in x: V.append(f"pairs asked by AAS {NAME[b]}: {x['pairs_asked_AAS']['base']:.0f} vs {x['pairs_asked_AAS']['spcl_C0SQ']:.0f} on SpCL (C0-SQ)")
+        # owner addendum 1: AAS and the ceiling on every runnable base
+        rows = []; row_s = R["readings"].get("AAS-HELPS-SPCL")
+        for b, x in R["readings"].items():
+            if not isinstance(x, dict) or b == "AAS-HELPS-SPCL": continue
+            a, u = x.get("AAS-HELPS-B"), x.get("BASE-UNDER-AL"); gc, ce = x.get("aas_gap_closed"), x.get("ceiling")
+            rows.append([NAME[b], f(a["mean_b"]) if a else "-", f(a["mean_a"]) if a else "-", f(a["diff"]) if a else "-", f"{a['p']:.4f}" if a else "-", a["verdict"] if a else "-", u["verdict"] if u else "-", f(u["diff"]) if u else "-",
+                         f(gc["ratio_of_means"], 3) if gc and gc["ratio_of_means"] is not None else "-", f(gc["mean_over_seeds"], 3) if gc and gc["mean_over_seeds"] is not None else "-", f(ce["sky_mean"]) if ce else "-", f(ce["sky_sd"]) if ce else "-", f(ce["room"]) if ce else "-"])
+            if gc and gc["ratio_of_means"] is not None: V.append(f"AAS-GAP-CLOSED {NAME[b]}: {gc['ratio_of_means']:.3f} (ratio of means; mean over seeds {f(gc['mean_over_seeds'], 3)}); CEILING {NAME[b]}: SKY {f(ce['sky_mean'])} sd {f(ce['sky_sd'])}, room {f(ce['room'])} (SKY-SQ {f(ce['sky_sq'])})")
+        if row_s:
+            gs = (R["BASE-VS-SPCL"], None); g_sp = R["readings"].get("AAS-HELPS-SPCL"); sp_gc = next((x.get("gap_closed_spcl") for x in R["readings"].values() if isinstance(x, dict) and x.get("gap_closed_spcl")), None)
+            rows.append(["SpCL (C0-SQ, Phase R)", f(row_s["mean_b"]), f(row_s["mean_a"]), f(row_s["diff"]), f"{row_s['p']:.4f}", row_s["verdict"], "-", "-", f(sp_gc["AAS"], 3) if sp_gc else "-", "-", "-", "-", "-"])
+        if rows: T.append("## Addendum 1: AAS and the full-label ceiling on every runnable base (tests are per base, not corrected for multiple comparisons)\n\n" + table(["base", "B-USL", "B-AAS", "gain", "p", "AAS-HELPS-B", "BASE-UNDER-AL", "B-AAS - C0-SQ", "gap closed (ratio of means)", "gap closed (mean over seeds)", "B-SKY", "SKY sd", "room (SKY - USL)"], rows))
+        ab = R.get("across_bases")
+        if ab and ab.get("points"):
+            T.append("## Across bases (descriptive, Spearman rho only, no test)\n\n" + table(["base", "USL mean", "AAS gain", "room (SKY - USL)"], [[NAME[k], f(p["usl"]), f(p["gain"]), f(p["room"])] for k, p in ab["points"].items()]) +
+                     f"\nn = {ab['n']} points; rho(gain, USL) = {f(ab.get('rho_gain_vs_usl'), 3)}; rho(gain, room) = {f(ab.get('rho_gain_vs_room'), 3)}; needed merges (Phase UB-D): not available here.\n")
+            V.append(f"ACROSS BASES (n = {ab['n']}, descriptive): rho(AAS gain, USL) = {f(ab.get('rho_gain_vs_usl'), 3)}; rho(AAS gain, room) = {f(ab.get('rho_gain_vs_room'), 3)}")
+        if R.get("selection") and R["selection"].get("skipped"): V.append("SKIPPED bases (addendum 1 skip rule): " + "; ".join(f"{NAME[b]}: {w}" for b, w in R["selection"]["skipped"].items()))
         T.append("## Part 2 tests\n\n" + table(["base", "reading", "diff", "p", "Hedges g", "mean A", "mean B", "verdict"], rows))
         rows = []
         for k, d in runs.items():

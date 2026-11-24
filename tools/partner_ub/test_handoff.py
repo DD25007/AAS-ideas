@@ -56,8 +56,18 @@ case("an unresumed crash of a selected base stops Part 2", os.path.exists(f"{ub}
 ub = tree(dict(clustercontrast=50.0, pplr=45.0), over={("pplr", 1): dict(crash="resumed")}); run("auto_part2.py", ub)
 case("a crash that was resumed cleanly does not stop Part 2", not os.path.exists(f"{ub}/sched/NEEDS_DECISION.txt") and any(j["part"] == "part2" for j in json.load(open(f"{ub}/sched/jobs.json"))))
 # 5 a gate-failed base counts as ended and not runnable
-ub = tree(dict(clustercontrast=50.0, pplr=45.0)); [shutil.rmtree(f"{ub}/part1/ice/sq224/off/s{s}") for s in range(4)]; os.makedirs(f"{ub}/gates", exist_ok=True); open(f"{ub}/gates/FAIL_ice", "w").write("x"); run("auto_part2.py", ub)
+ub = tree(dict(clustercontrast=50.0, pplr=45.0)); [shutil.rmtree(f"{ub}/part1/ice/sq224/off/s{s}") for s in range(4)]; os.makedirs(f"{ub}/gates", exist_ok=True); open(f"{ub}/gates/FAIL_ice", "w").write(json.dumps(dict(smoke=True, hookoff=False, k=None))); run("auto_part2.py", ub)
 case("runs of a gate-failed base count as ended (no hang)", os.path.exists(f"{ub}/part1_selection.json"))
+
+
+# 5b a FAIL flag from a transient GLOBAL condition (smoke / hook-off / K not False) does not make a base's unfinished runs "ended" (a bogus selection was written from such flags on 25 Nov 02:40 IST)
+ub = tree(dict(clustercontrast=50.0, pplr=45.0)); [shutil.rmtree(f"{ub}/part1/ice/sq224/off/s{s}") for s in range(4)]; os.makedirs(f"{ub}/gates", exist_ok=True)
+open(f"{ub}/gates/FAIL_ice", "w").write(json.dumps(dict(smoke=True, hookoff=None, k=None, glob=dict(g_eval=False)))); run("auto_part2.py", ub)
+case("a transient global FAIL flag does not end a base's runs (no selection yet)", not os.path.exists(f"{ub}/part1_selection.json"))
+# 5c a crash whose next attempt died at once (out of memory at start-up) but a later attempt loaded the resume file is a clean resume
+ub = tree(dict(clustercontrast=50.0, pplr=45.0)); d = f"{ub}/part1/pplr/sq224/off/s1"
+open(f"{d}/wrapper.log", "w").write("2026-01-01T00:00:00 attempt0:main exit 1\n2026-01-01T00:10:00 attempt1:main exit 1\n"); open(f"{d}/attempt_0.log", "w").write("[ub-resume] wrote x (end of epoch 3)\n"); open(f"{d}/attempt_1.log", "w").write("CUDA out of memory\n"); open(f"{d}/attempt_2.log", "w").write("[ub-resume] loaded x: resuming at epoch 4\n")
+run("auto_part2.py", ub); case("a crash followed by an immediately dying attempt and then a resuming one is a clean resume", not os.path.exists(f"{ub}/sched/NEEDS_DECISION.txt") and os.path.exists(f"{ub}/part1_selection.json"))
 
 
 # 6 collect.py on a synthetic tree: readings and their verdicts

@@ -19,7 +19,13 @@ PEAK_FALLBACK = dict(clustercontrast=25000, ice=12000, pplr=14000, purification=
 def verdict(d, base=None):
     p = f"{d}/run.done"
     if os.path.exists(p): return open(p).read().strip()
-    if base and os.path.exists(f"{J.UB}/gates/FAIL_{base}"): return "NOT_LAUNCHED_GATE_FAILED"          # the base's gate failed: its runs never start, which counts as ended (and not runnable)
+    # the base's gate FAILED for real = a failure of its own smoke / hook-off / K check (a False in the flag file).  A flag written because of a transient GLOBAL condition (a gate file missing for a minute, e.g. while a
+    # gate directory was moved: 25 Nov 02:40 IST wrote a bogus selection from such flags) does not make its runs "ended".
+    fl = f"{J.UB}/gates/FAIL_{base}" if base else None
+    if fl and os.path.exists(fl):
+        try: d_ = json.loads(open(fl).read().splitlines()[0])
+        except Exception: d_ = {}
+        if any(d_.get(k) is False for k in ("smoke", "hookoff", "k")): return "NOT_LAUNCHED_GATE_FAILED"
     return None
 
 
@@ -29,7 +35,8 @@ def macro(d):
 
 
 def unresumed_crash(d):
-    """an attempt that exited non-zero after it had written a resume file, whose successor (same stage) did not load the resume file"""
+    """an attempt that exited non-zero after it had written a resume file and that NO later attempt of the same stage resumed from (an immediate crash of the next attempt, e.g. an out-of-memory error at start-up, before it
+    could load anything, does not count: the next attempt that got that far loaded the file)"""
     bad = []
     for wl in glob.glob(f"{d}/wrapper.log"):
         lines = open(wl, errors="replace").read().splitlines()
@@ -39,8 +46,8 @@ def unresumed_crash(d):
             att, stage = m.group(1), m.group(2); n = int(att[7:])
             cands = glob.glob(f"{d}/attempt_{n}.log") + glob.glob(f"{d}/stage_{stage}/attempt_{n}.log")
             wrote = any("[ub-resume] wrote" in open(f, errors="replace").read() for f in cands) if cands else False
-            nxt = glob.glob(f"{d}/attempt_{n + 1}.log") + glob.glob(f"{d}/stage_{stage}/attempt_{n + 1}.log")
-            if wrote and nxt and not any("[ub-resume] loaded" in open(f, errors="replace").read() for f in nxt): bad.append(f"{att}:{stage}")
+            later = [f for k in range(n + 1, n + 60) for f in glob.glob(f"{d}/attempt_{k}.log") + glob.glob(f"{d}/stage_{stage}/attempt_{k}.log")]
+            if wrote and later and not any("[ub-resume] loaded" in open(f, errors="replace").read() for f in later): bad.append(f"{att}:{stage}")
     return bad
 
 

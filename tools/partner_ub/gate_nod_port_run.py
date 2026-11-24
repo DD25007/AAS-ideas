@@ -19,12 +19,14 @@ open(f"{OUT}/cmd.txt", "a").write(" ".join(cmd) + "\n")
 if "--child" not in sys.argv:          # detach: the child waits for ANY card that satisfies the owner's rule (free - reserved - 31,016 >= 2 GiB, < 3 jobs, no OOM in the last 5 min), then runs gpu_once on it
     subprocess.Popen([PY, os.path.abspath(__file__), "--child"] + sys.argv[1:], cwd=ROOT, env=env, start_new_session=True, stdout=open(f"{OUT}/chooser.log", "ab"), stderr=subprocess.STDOUT); print("started the chooser (detached)", OUT); sys.exit(0)
 import time
-while True:
-    el, info = G.eligible(31016)
-    if a.card is not None and a.card in el: card = a.card; break
-    if a.card is None and el: card = el[0]; break
-    time.sleep(30)
-g = [PY, f"{ROOT}/tools/partner_ub/gpu_once.py", "--card", str(card), "--job", "G_NOD_PORT_RUN", "--peak", "31016", "--out", f"{OUT}/launch", "--"] + cmd
-G.mark_launch(card, os.getpid(), 31016)
-print(time.strftime("%Y-%m-%dT%H:%M:%S"), "launching on card", card, flush=True)
-sys.exit(subprocess.run(g, cwd=ROOT, env=env).returncode)
+while True:                         # a launch can fail the rule at the last moment (another user's job took the memory): then look for a card again
+    while True:
+        el, info = G.eligible(31016)
+        if a.card is not None and a.card in el: card = a.card; break
+        if a.card is None and el: card = el[0]; break
+        time.sleep(30)
+    g = [PY, f"{ROOT}/tools/partner_ub/gpu_once.py", "--card", str(card), "--job", "G_NOD_PORT_RUN", "--peak", "31016", "--out", f"{OUT}/launch", "--"] + cmd
+    G.mark_launch(card, os.getpid(), 31016); print(time.strftime("%Y-%m-%dT%H:%M:%S"), "launching on card", card, flush=True)
+    rc = subprocess.run(g, cwd=ROOT, env=env).returncode
+    if os.path.exists(f"{OUT}/launch/launch.txt"): sys.exit(rc)
+    print(time.strftime("%Y-%m-%dT%H:%M:%S"), "not launched (rule not satisfied at the last moment); retrying", flush=True); time.sleep(30)

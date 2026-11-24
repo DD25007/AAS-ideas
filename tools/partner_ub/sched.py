@@ -81,6 +81,7 @@ def main():
             for k, fl in (("variant", "--variant"), ("loss_trace", "--loss-trace"), ("kill_after", "--kill-after")):
                 if j.get(k) is not None: cmd += [fl, str(j[k])]
             if j.get("no_post"): cmd += ["--no-post"]
+            if j.get("guard_hooktest"): cmd += ["--guard-hooktest"]
             if j.get("ub_k"): cmd += ["--ub-k", j["ub_k"]]
             if j.get("card_of"): cmd += ["--pin-card"]
             log("launch", j["name"], "card", card, "free", info["free"].get(card), "peak", pk, " ".join(cmd[2:]))

@@ -73,6 +73,24 @@ def hookoff(b):
     return dict(gate="G-hook-off", base=b, ok=bool(ok), n_losses=n, max_abs_diff_off_vs_A=d_off, max_abs_diff_A_vs_B=d_ab, bit_equal=False, deterministic_base=bool(spread == 0.0), nohook_spread_3runs=spread, off_to_nohook=near, rule="addendum 4")
 
 
+def nodgates():
+    """addendum 2 gates: G-nod-port (gates/nod_port/g_nod_port.json), G-hook-nod (gates/hook_nod/g_hook_nod.json), G-guard (gates/guard/g_guard.json + the deliberate test inside a real hooked base run: gates/guard_hook).
+    All three pass -> gates/NOD_OK (the NOD-Q30 arms `require` it); any False -> sched/NEEDS_DECISION.txt (the phase STOPS on a failed gate)."""
+    def jl(p):
+        try: return json.load(open(p))
+        except Exception: return None
+    port = jl(f"{G}/nod_port/g_nod_port.json"); hook = jl(f"{G}/hook_nod/g_hook_nod.json"); gd = jl(f"{G}/guard/g_guard.json")
+    ht = [open(f, errors="replace").read() for f in glob.glob(f"{G}/guard_hook/**/attempt_*.log", recursive=True)]
+    htp = None if not ht else (True if any("[guard-hooktest] PASS" in t for t in ht) else (False if any("[guard-hooktest] FAIL" in t for t in ht) else None))
+    res = {"G-nod-port": (port or {}).get("pass"), "G-hook-nod": (hook or {}).get("pass"), "G-guard": (None if gd is None or htp is None else bool(gd.get("pass") and htp))}
+    for k, v in res.items(): wj(k, dict(gate=k, ok=v, detail=dict(zip(("G-nod-port", "G-hook-nod", "G-guard"), (port, hook, dict(launchers=gd, hooked_base_run_hooktest=htp))))[k]))
+    for f in (f"{G}/NOD_OK",):
+        if os.path.exists(f): os.remove(f)
+    if all(v is True for v in res.values()): open(f"{G}/NOD_OK", "w").write("PASS\n")
+    if any(v is False for v in res.values()): open(f"{os.path.dirname(G)}/sched/NEEDS_DECISION.txt", "a").write("addendum 2 gate FAILED (STOP): " + json.dumps(res) + "\n")
+    return res
+
+
 def gk():
     src = open(f"{HERE}/ub_common.py").read(); t = ast.parse(src); fn = [n for n in ast.walk(t) if isinstance(n, ast.FunctionDef) and n.name == "hdc_k"][0]
     iff = [n for n in fn.body if isinstance(n, ast.If)][0]; names = {x.id for st in iff.orelse for x in ast.walk(st) if isinstance(x, ast.Name)} | {x.attr for st in iff.orelse for x in ast.walk(st) if isinstance(x, ast.Attribute)}
@@ -117,6 +135,7 @@ def main():
         elif any(p is False for p in parts) or not (g_eval and all(gp.values()) and gd): open(f"{G}/FAIL_{b}", "w").write(json.dumps(dict(smoke=s["ok"], hookoff=h["ok"], k=(k or {}).get("ok"), glob=out["global"])) + "\n"); verdict = "FAIL"
         else: verdict = "PENDING"
         out[b] = dict(smoke=s["ok"], hookoff=h["ok"], K=(k or {}).get("ok"), verdict=verdict)
+    out["nod_gates"] = nodgates()
     json.dump(peaks, open(f"{G}/peaks.json", "w"), indent=1); json.dump(out, open(f"{ST}/summary.json", "w"), indent=1); print(json.dumps(out, indent=1))
 
 

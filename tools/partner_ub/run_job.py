@@ -38,6 +38,7 @@ class Run:
                                        PYTHONPATH=f"{self.tree}:{self.tree}/tools/partner_ub:" + e.get("PYTHONPATH", ""), RUN_MEMLOG=f"{self.out}/memlog.json")
         if self.a.base == "spcl": e.update(OOM_GUARD="1", OOM_GUARD_BALLAST_GB="14")
         if self.a.base == "threec": e.update(UB_NO_SCRIPT_DIR="1")
+        if getattr(self.a, "guard_hooktest", False): e.update(UB_GUARD_HOOKTEST="1")
         e.update(UB_DINO_GUARD="1")                                  # addendum 2: the DINOv2 guard in every run of this phase
         if self.a.base != "spcl": e.update(UB_BALLAST_GB=f"{max(4.0, (self.a.peak - 3072) / 1024):.1f}")       # owner 25 Nov: hold the measured peak (minus 3 GiB for the context and faiss) from the start of every attempt: see run_base.py
         os.makedirs(e["TMPDIR"], exist_ok=True); return e
@@ -207,7 +208,7 @@ class Run:
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(); ap.add_argument("--part", default="part1"); ap.add_argument("--base", required=True); ap.add_argument("--recipe", required=True, choices=J.RECIPES); ap.add_argument("--mode", default="off", choices=J.MODES)
+    ap = argparse.ArgumentParser(); ap.add_argument("--guard-hooktest", action="store_true"); ap.add_argument("--part", default="part1"); ap.add_argument("--base", required=True); ap.add_argument("--recipe", required=True, choices=J.RECIPES); ap.add_argument("--mode", default="off", choices=J.MODES)
     ap.add_argument("--seed", type=int, required=True); ap.add_argument("--card", type=int, required=True); ap.add_argument("--tree", default=ROOT); ap.add_argument("--peak", type=int, default=20000)
     ap.add_argument("--smoke", default=None, help="EPOCHS:ITERS, a smoke run"); ap.add_argument("--smoke-cycle", default=None, help="smoke: hook cycle epochs, e.g. 0,1"); ap.add_argument("--out", default=None)
     ap.add_argument("--kill-after", type=int, default=None, help="smoke: simulated crash after this epoch (resume test)"); ap.add_argument("--variant", default="full", choices=["full", "nohook"]); ap.add_argument("--loss-trace", type=int, default=0); ap.add_argument("--no-post", action="store_true", help="smoke / gate runs that need no evaluation")

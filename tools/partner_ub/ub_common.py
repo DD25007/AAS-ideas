@@ -104,6 +104,10 @@ def sq(labels):
 def apply_hook(hook, args, epoch, features, labels, rerank_dist=None):
     """features: torch tensor or numpy (N, D) in sorted(pool) order; labels: base's output (-1 = un-clustered); returns the labels the base trains on.  Saves labels/epoch{e}_*.npy."""
     labels = np.asarray(labels); d = f"{args.ub_run_dir}/labels"; os.makedirs(d, exist_ok=True)
+    if os.environ.get("UB_GUARD_HOOKTEST") == "1":          # G-guard (addendum 2): a deliberate attempt to open the DINOv2 cache INSIDE the hook of a real base run; the guard must raise
+        import ours.nod.guard as _g
+        try: open("/bhallukah/dd25007/phaseD3/dino_pool.npy", "rb"); print("[guard-hooktest] FAIL: the DINOv2 cache was opened inside the hook", flush=True); sys.exit(3)
+        except _g.DinoAccessError as e: print(f"[guard-hooktest] PASS: DinoAccessError raised inside the hook at epoch {epoch} (base {args.ub_hook}, {len(labels)} labels): {str(e)[:70]}; DINO_ACCESS={_g.access_count()}", flush=True); sys.exit(0)
     out = hook(epoch, features, labels, rerank_dist)
     out = np.asarray(out)
     np.save(f"{d}/epoch{epoch}_labels_in.npy", labels.astype(np.int32)); np.save(f"{d}/epoch{epoch}_labels_base.npy", out.astype(np.int32)); np.save(f"{d}/epoch{epoch}_labels_post.npy", sq(out).astype(np.int32))

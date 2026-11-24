@@ -99,7 +99,7 @@ def wj(name, d): os.makedirs(ST, exist_ok=True); json.dump(d, open(f"{ST}/{name}
 def main():
     out = {}
     g_eval = os.path.exists(f"{G}/g_eval/exit_code") and open(f"{G}/g_eval/exit_code").read().strip() == "0"
-    gp = {m: os.path.exists(f"{G}/g_hook_port_{m}/g_hook_port_{m}.json") and json.load(open(f"{G}/g_hook_port_{m}/g_hook_port_{m}.json")).get("pass") is True for m in ("aas", "q30")}
+    gp = {m: os.path.exists(f"{G}/g_hook_port_{m}/g_hook_port_{m}.json") and json.load(open(f"{G}/g_hook_port_{m}/g_hook_port_{m}.json")).get("pass") is True for m in ("aas",)}          # addendum 2: the old q30 hook-port gate is void (its DINOv2 runs are in superseded_dino); the NOD gates (G-nod-port, G-hook-nod, G-guard) gate the NOD-Q30 arms only (flag gates/NOD_OK), not Part 1
     lay = os.path.exists(f"{ST}/G-layout.pass")
     if not os.path.exists(f"{ST}/G-data.json"): wj("G-data", gdata())
     gd = json.load(open(f"{ST}/G-data.json"))["ok"]

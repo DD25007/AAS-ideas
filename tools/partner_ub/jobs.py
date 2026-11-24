@@ -3,7 +3,7 @@ Run directory: /bhallukah/dd25007/phaseUB/<part>/<base>/<recipe>/<mode>/s<seed>/
 Backup:        /storage/dd25007/phaseUB_ckpt/<part>/<base>/<recipe>/<mode>/s<seed>/   (no resume files)"""
 import os
 UB = os.environ.get("UB_ROOT", "/bhallukah/dd25007/phaseUB"); BK = os.environ.get("UB_BACKUP_ROOT", "/storage/dd25007/phaseUB_ckpt")      # the env overrides exist only for the CPU tests of the hand-off tools (tools/partner_ub/test_handoff.py)
-RECIPES = ("256x128", "sq224"); MODES = ("off", "aas", "q30", "gt")
+RECIPES = ("256x128", "sq224"); MODES = ("off", "aas", "nodq30", "gt")
 
 # README person-recipe flags of each base (single card), no input size; the recipe adds the size.  E = epochs, eps = the base's DBSCAN eps (handed to the AAS hook as the ConSam threshold).
 BASES = {

@@ -1,4 +1,4 @@
-"""Phase UB: budget arithmetic of the Q30 arm of a base (same arithmetic as tools/partner_r/plan.py, Phase W / R):
+"""Phase UB: budget arithmetic of the NOD-Q30 arm of a base (addendum 2: DINOv2-free; the budget is the same as Q30's) (same arithmetic as tools/partner_r/plan.py, Phase W / R):
   N_s^B = consumed_total of the last cycle record of THAT base's own `aas` run at the same seed (same recipe);  Q = round_half_up(0.30 N_s^B) cut from the cycle-0 pairs, total capped at N_s^B;
   rounds at cycles 1-4: Q//4 questions (+1 for the first Q%4 rounds), warm-up = the first round, refit = round_half_up(Q/20); cycle-0 draw read from the same aas run's cycle-0 record.
 usage: plan.py q30 <base> <recipe> <seed>   -> prints the hook flags"""
@@ -25,11 +25,11 @@ def q30_numbers(base, recipe, seed, part="part2", d=None):
     return dict(N=N, Q=Q, q_rounds=qs, warmup=qs[0], refit=rhu(Q, 20), cycle0_draw=c0)
 
 
-def q30_flags(base, recipe, seed, outdir, d=None, smoke=False):
+def nod_flags(base, recipe, seed, outdir, d=None, smoke=False):
     """smoke: a 2-epoch run with the AL cycles at epochs 0 and 1 has ONE merge round (cycle 1 = epoch 1), asking the first round's count; the cut and the cap are the base's own numbers"""
     p = q30_numbers(base, recipe, seed, "part2", d); json.dump(p, open(f"{outdir}/plan.json", "w"), indent=1)
     cyc, ql = ("1", str(p["q_rounds"][0])) if smoke else ("1,2,3,4", ",".join(map(str, p["q_rounds"])))
-    return (f"--merge-queries fuse_u --merge-state-dir {outdir}/merge_state --merge-cycles {cyc} --merge-q-per-cycle 1250 --merge-q-list {ql} "
+    return (f"--merge-queries fuse_u --merge-no-dino --merge-state-dir {outdir}/merge_state --merge-cycles {cyc} --merge-q-per-cycle 1250 --merge-q-list {ql} "
             f"--merge-warmup {p['warmup']} --merge-refit {p['refit']} --consam-cycle0-cut {p['Q']} --human-pair-cap {p['N']}")
 
 

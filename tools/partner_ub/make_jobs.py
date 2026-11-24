@@ -40,8 +40,8 @@ GATES = f"{J.UB}/gates"
 def gt_smoke():
     """the answer-key arm (B-SKY, mode gt) has no other test before Part 2: one 2-epoch sq224 run per base, after everything else"""
     L = [dict(name=f"S_{b}_sq224_gt", part="gates", base=b, recipe="sq224", mode="gt", seed=0, peak=SMOKE_PEAK[b], smoke="2:20", prio=3, out=f"{J.UB}/gates/smoke/{b}/sq224/gt", no_post=True) for b in BASES]
-    # the Q30 arm through each base (2 epochs, cycles at 0 and 1: one merge round at epoch 1; the budget numbers come from that base's own smoke `aas` run)
-    L += [dict(name=f"S_{b}_sq224_q30", part="gates", base=b, recipe="sq224", mode="q30", seed=0, peak=SMOKE_PEAK[b], smoke="2:20", smoke_cycle="0,1", prio=3, deps=[f"S_{b}_sq224_aas"], out=f"{J.UB}/gates/smoke/{b}/sq224/q30", no_post=True) for b in BASES]
+    # the NOD-Q30 arm through each base (addendum 2; 2 epochs, cycles at 0 and 1: one merge round at epoch 1; the budget numbers come from that base's own smoke `aas` run)
+    L += [dict(name=f"S_{b}_sq224_nodq30", part="gates", base=b, recipe="sq224", mode="nodq30", seed=0, peak=SMOKE_PEAK[b], smoke="2:20", smoke_cycle="0,1", prio=3, deps=[f"S_{b}_sq224_aas"], out=f"{J.UB}/gates/smoke/{b}/sq224/nodq30", no_post=True) for b in BASES]
     return L
 
 

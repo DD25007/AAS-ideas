@@ -1,7 +1,7 @@
 """Phase UB: the code the patched upstream scripts import (put the tree root and tools/partner_ub on PYTHONPATH).
 
   wr10k()                     the WR10k split as the six bases' dataset protocol (train = pool sorted by path, pid -1, camera 0; query / gallery with integer pids), from OUR split code (wr10k_split.py)
-  add_args(parser)            --train-input sq224, --ub-hook {off,aas,q30,gt}, --ub-hook-flags, --ub-run-dir, --ub-resume, --ub-eps
+  add_args(parser)            --train-input sq224, --ub-hook {off,aas,nodq30,gt}, --ub-hook-flags, --ub-run-dir, --ub-resume, --ub-eps
   resize_kw(args, h, w)       -> the Resize used for training / clustering: default bicubic at (h, w); sq224 = torchvision's default bilinear at 224x224 (train_al.py:85-87,228-231)
   make_hook(args, epochs)     the AL hook of al_hook/ for this run
   apply_hook(...)             the one call at the point where the base turns clustering output into pseudo-labels; saves the labels of every epoch
@@ -40,7 +40,7 @@ def wr10k(): return WR10k()
 def add_args(parser):
     g = parser.add_argument_group("Phase UB")
     g.add_argument("--train-input", type=str, default=None, choices=["sq224"], help="sq224: train and cluster at 224x224 with the evaluation's resize (default: the base's own)")
-    g.add_argument("--ub-hook", type=str, default="off", choices=["off", "aas", "q30", "gt", "aas_frozen"])
+    g.add_argument("--ub-hook", type=str, default="off", choices=["off", "aas", "nodq30", "gt", "aas_frozen"])
     g.add_argument("--ub-hook-flags", type=str, default="", help="extra train_al.py-style flags for the hook (merge / cap flags of Q30), one string")
     g.add_argument("--ub-run-dir", type=str, default=None, help="run directory: labels/, questions via the hook's logs_dir, resume/")
     g.add_argument("--ub-resume", type=str, default=None, help="resume file (or 'latest' = <run>/resume/resume_latest.pth when it exists)")

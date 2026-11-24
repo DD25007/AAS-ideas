@@ -2,7 +2,7 @@
 """Phase UB job wrapper: ONE run of ONE base (all its stages, attempts and post steps) on ONE card slot.  Replaces Phase R's run_job.sh (same behaviour, Python so that every attempt runs in its OWN process
 group and a crashed attempt's DataLoader / forkserver workers are reaped with it: Phase R deviation 12).
 
-  run_job.py --part P --base B --recipe {256x128,sq224} --mode {off,aas,q30,gt} --seed S --card N [--tree TREE] [--peak MIB] [--smoke EPOCHS:ITERS] [--out DIR]
+  run_job.py --part P --base B --recipe {256x128,sq224} --mode {off,aas,nodq30,gt} --seed S --card N [--tree TREE] [--peak MIB] [--smoke EPOCHS:ITERS] [--out DIR]
 
  - code: TREE (default: the tree this file lives in) /baselines/B/build (apply_patches.sh output) run through tools/partner_ub/run_base.py (forkserver workers); base `spcl` = our own train_forkserver.py / train_al.py
  - every attempt: the owner's GPU rule is re-read from nvidia-smi immediately before the launch (free - peak >= 2 GiB, < 3 jobs on the card; wait while it does not hold), the card is claimed in the claims file for the
@@ -43,9 +43,9 @@ class Run:
         os.makedirs(e["TMPDIR"], exist_ok=True); return e
 
     def hook_flags(self):
-        if self.a.mode != "q30": return ""
+        if self.a.mode != "nodq30": return ""
         import plan                  # a smoke run takes its budget numbers from the smoke `aas` run of the same base and recipe (2 epochs, cycles at 0 and 1)
-        return plan.q30_flags(self.a.base, self.a.recipe, self.a.seed, self.out, f"{J.UB}/gates/smoke/{self.a.base}/{self.a.recipe}/aas" if self.smoke else None, bool(self.smoke))
+        return plan.nod_flags(self.a.base, self.a.recipe, self.a.seed, self.out, f"{J.UB}/gates/smoke/{self.a.base}/{self.a.recipe}/aas" if self.smoke else None, bool(self.smoke))
 
     def build_dir(self):
         """the patched copy of the base (apply_patches.sh output) in the run tree; variant `nohook` = patches 01-03 only (no hook call site: G-hook-off's "run without the hook")"""
@@ -77,7 +77,7 @@ class Run:
         if self.smoke: flags += [epf, str(self.smoke[0]), "--iters", str(self.smoke[1])] if a.base != "threec" else [epf, str(self.smoke[0]), "--iters", str(self.smoke[1])]
         if self.smoke and a.base == "threec" and self.smoke[0] >= 2: flags += ["--warmup-iters", "1"]       # 3C smokes of >= 2 epochs: epoch 0 = DBSCAN warm-up, epoch 1 = HDC (the 10 warm-up epochs of the recipe would leave the HDC call site and the K estimate unexercised: found 22 Nov, G-K)
         mode = a.mode
-        if stage == "student" and a.mode in ("aas", "q30"): mode = "aas_frozen"          # PurificationReID: questions only in the teacher stage, the student applies the teacher's constraints
+        if stage == "student" and a.mode in ("aas", "nodq30"): mode = "aas_frozen"          # PurificationReID: questions only in the teacher stage, the student applies the teacher's constraints
         hook = ["--ub-hook", mode, "--ub-eps", str(B["eps"]), "--ub-run-dir", sd, "--ub-resume", "latest"]
         if mode == "aas_frozen": hook += ["--ub-constraints", f"{self.out}/stage_teacher/constraints.json"]
         hf = self.hook_flags() if stage != "student" else ""

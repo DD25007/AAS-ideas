@@ -61,6 +61,7 @@ from infra import merge_oracle as _merge  # D2.1: --merge-queries / --consam-cyc
 from infra import resume as _resume
 from infra import state_saver as _save
 from infra import merge_dump as _dump  # [dump-merge-state] Phase K-R, default off
+from ours import hooks as _ours  # [ms0] Phase MS0: --merge-no-dino / --msi-dump-rounds, default off
 
 from wildlife_tools.features import DeepFeatures
 
@@ -258,6 +259,7 @@ def main_worker(args):
     print("==========\nArgs:{}\n==========".format(args))
     _det.enable(args)  # no-op unless --deterministic / --stage-log
     _save.enable(args)  # no-op unless --save-state
+    _ours.enable(args)  # [ms0] no-op unless --merge-no-dino / --msi-dump-rounds (must precede _dump.enable)
     _dump.enable(args)  # no-op unless --dump-merge-state
     _det.stage("start")
     # [canon-pairs] process-wide switch, so the samplers' internal calls see it too
@@ -285,6 +287,7 @@ def main_worker(args):
     _det.stage("dataset_loaded")
 
     print(dataset.train[:20])
+    _ours.setting_guard(args, dataset)  # [ms0] no-op unless --merge-no-dino: L0 pool only
 
     # Active Learning
     if args.sampler == "random":
@@ -390,7 +393,7 @@ def main_worker(args):
         del cluster_loader, features
         _pair_ds = dataset_of_train_index(dataset) if _merge.any_flag(args) else None  # [merge-oracle]
         _dino, _dino_info = None, {}
-        if args.merge_queries in ("dino20", "fuse_u", "fuse_sel"):  # [merge-oracle] D3: frozen DINOv2 pool features, rows checked against the training pool order
+        if args.merge_queries in ("dino20", "fuse_u", "fuse_sel") and not args.merge_no_dino:  # [merge-oracle] D3: frozen DINOv2 pool features, rows checked against the training pool order
             _dino, _dino_info = _merge.load_dino(args.merge_dino_cache, [f for f, _, _ in sorted(dataset.train)])
             print("[dino-cache]", json.dumps(_dino_info), flush=True)
         _species = None
@@ -772,7 +775,11 @@ def main_worker(args):
                         _gt_ids = np.unique(np.array(gt_labels), return_inverse=True)[1]
                         _ds_ids = np.unique(np.array(_pair_ds), return_inverse=True)[1]
                         _t_merge = time.monotonic()
-                        if args.merge_queries in _mfuse.MODES:  # [merge-fuse] E1
+                        if args.merge_no_dino:  # [ms0] DINOv2-free round (ours/nod)
+                            _answers, _mstats = _ours.nod_cycle_step(
+                                args, epoch, pseudo_labels.cpu().numpy(), _mfeat, ml_pairs, cl_pairs, _gt_ids, _ds_ids, sorted(set(_pair_ds)), _species, rerank_dist, _mlcl_before,
+                            )
+                        elif args.merge_queries in _mfuse.MODES:  # [merge-fuse] E1
                             _answers, _mstats = _mfuse.cycle_step(
                                 args, epoch, pseudo_labels.cpu().numpy(), _mfeat, ml_pairs, cl_pairs, _gt_ids, _ds_ids, sorted(set(_pair_ds)), _species, rerank_dist, _dino, _mlcl_before,
                             )
@@ -1186,6 +1193,8 @@ if __name__ == "__main__":
     parser.add_argument("--merge-lf", type=str, default=None, metavar="DIR", help="fuse modes (Phase V1; default off): 8th scorer feature log1p(RANSAC inliers) of the units' medoid image pair (LF0 matcher); DIR = image-pair cache (infra/lf_feature.py)")
     parser.add_argument("--merge-species-cache", type=str, default=_mfuse.SPECIES_DEFAULT, help="fuse modes: .npy of the species of every pool image, with a <file>.json sidecar")
     parser.add_argument("--dump-merge-state", type=str, default=None, metavar="DIR", help="fuse modes: write one full dump (float32 bank, rerank matrix, DBSCAN/FINCH/pre-NP3/post-NP3 labels, ML/CL before and after, candidates and features, scorer P, questions, RNG) per merge cycle to DIR (infra/merge_dump.py)")
+    parser.add_argument("--merge-no-dino", action="store_true", default=False, help="[ms0] with --merge-queries fuse_u: DINOv2-free merge questions (bank-only candidates, 5 scorer features, bank-cosine warm-up; ours/nod), runtime guard, L0 setting guard")
+    parser.add_argument("--msi-dump-rounds", type=str, default=None, metavar="DIR", help="[ms0] exact K-R-format state dump before each merge round to DIR/s<seed>_ep<epoch>/ (ours/dump)")
     parser.add_argument("--merge-state-dir", type=str, default=None, help="fuse modes: where each merge cycle saves its pre-merge labels, memory bank (float16) and fitted models")
     parser.add_argument("--merge-dino-cache", type=str, default=_merge.DINO_CACHE_DEFAULT,
                         help="dino20: .npy of frozen DINOv2-large CLS features of the pool, with a <file>.json sidecar (tools/partner_d3/dino_cache.py)")

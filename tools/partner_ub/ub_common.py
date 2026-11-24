@@ -109,6 +109,8 @@ def apply_hook(hook, args, epoch, features, labels, rerank_dist=None):
     np.save(f"{d}/epoch{epoch}_labels_in.npy", labels.astype(np.int32)); np.save(f"{d}/epoch{epoch}_labels_base.npy", out.astype(np.int32)); np.save(f"{d}/epoch{epoch}_labels_post.npy", sq(out).astype(np.int32))
     n_cl = len(set(out.tolist()) - {-1}); n_un = int((out == -1).sum())
     print(f"[ub-labels] epoch {epoch}: mode {args.ub_hook}: {n_cl} clusters, {n_un} un-clustered, {len(out) - n_un} images trained on", flush=True)
+    if args.ub_hook != "off":
+        import ub_guard_boot; ub_guard_boot.round(epoch)          # addendum 2: DINO_ACCESS is logged at the end of every question round
     return out
 
 

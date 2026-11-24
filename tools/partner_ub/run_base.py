@@ -7,6 +7,7 @@ import multiprocessing as mp, os, runpy, sys, importlib.util
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.path.dirname(HERE))
 if __name__ == "__main__":
     mp.set_start_method("forkserver", force=True)
+    if os.environ.get("UB_DINO_GUARD") == "1": sys.path.insert(0, HERE); import ub_guard_boot; ub_guard_boot.startup()          # Phase UB addendum 2: the DINOv2 guard of every run
     spec = importlib.util.spec_from_file_location("tfs", os.path.join(ROOT, "scripts", "train_forkserver.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
     if os.environ.get("RUN_MEMLOG"): m._start_memlog(os.environ["RUN_MEMLOG"])
     # Phase UB (owner, 25 Nov 2026): hold the base's VRAM from the start.  UB_BALLAST_GB = the base's measured peak minus a margin for the CUDA context and faiss' own temporary buffers (which sit outside

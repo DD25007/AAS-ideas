@@ -38,6 +38,7 @@ class Run:
                                        PYTHONPATH=f"{self.tree}:{self.tree}/tools/partner_ub:" + e.get("PYTHONPATH", ""), RUN_MEMLOG=f"{self.out}/memlog.json")
         if self.a.base == "spcl": e.update(OOM_GUARD="1", OOM_GUARD_BALLAST_GB="14")
         if self.a.base == "threec": e.update(UB_NO_SCRIPT_DIR="1")
+        e.update(UB_DINO_GUARD="1")                                  # addendum 2: the DINOv2 guard in every run of this phase
         if self.a.base != "spcl": e.update(UB_BALLAST_GB=f"{max(4.0, (self.a.peak - 3072) / 1024):.1f}")       # owner 25 Nov: hold the measured peak (minus 3 GiB for the context and faiss) from the start of every attempt: see run_base.py
         os.makedirs(e["TMPDIR"], exist_ok=True); return e
 

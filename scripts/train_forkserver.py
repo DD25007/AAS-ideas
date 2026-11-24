@@ -60,6 +60,8 @@ def _start_memlog(path, period=20):
 
 if __name__ == "__main__":
     mp.set_start_method("forkserver", force=True)
+    if os.environ.get("UB_DINO_GUARD") == "1":  # Phase UB addendum 2: the DINOv2 guard of every run (no-op unless the wrapper sets the variable)
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "partner_ub")); import ub_guard_boot; ub_guard_boot.startup()
     if os.environ.get("RUN_MEMLOG"):
         _start_memlog(os.environ["RUN_MEMLOG"])
     script = "train_al.py"

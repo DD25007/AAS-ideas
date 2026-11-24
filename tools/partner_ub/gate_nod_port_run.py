@@ -15,11 +15,16 @@ cmd = [PY, "-u", f"{ROOT}/scripts/train_forkserver.py", "-d", "wildlife", "--sub
        "--save-state", f"{OUT}/state_save", "--save-rerank-epochs", "99", "--exit-after-epoch", "10", "--logs-dir", f"{OUT}/logs"]
 env = dict(os.environ, PYTHONHASHSEED="0", CUBLAS_WORKSPACE_CONFIG=":4096:8", OOM_GUARD="1", OOM_GUARD_BALLAST_GB="14", UB_DINO_GUARD="1", HITL_GALLERY_CACHE="/storage/dd25007/AAS-ideas/.cache/gallery",
            TMPDIR="/storage/dd25007/phaseUB_tmp", TORCH_HOME="/bhallukah/dd25007/phaseV/cache/torch", HF_HUB_OFFLINE="1", PYTHONPATH=f"{ROOT}:{ROOT}/tools/partner_ub:" + os.environ.get("PYTHONPATH", ""))
-card = a.card
-if card is None:
-    el, info = G.eligible(31016); card = el[0] if el else max(info["free"], key=info["free"].get)
 open(f"{OUT}/cmd.txt", "a").write(" ".join(cmd) + "\n")
-g = [PY, f"{ROOT}/tools/partner_ub/gpu_once.py", "--card", str(card), "--job", "G_NOD_PORT_RUN", "--peak", "31016", "--out", f"{OUT}/launch", "--wait", "--"] + cmd
-p = subprocess.Popen(g, cwd=ROOT, env=env, start_new_session=True, stdout=open(f"{OUT}/launcher.log", "ab"), stderr=subprocess.STDOUT)
-G.mark_launch(card, p.pid, 31016)
-print("started", OUT, "card", card, "launcher pid", p.pid)
+if "--child" not in sys.argv:          # detach: the child waits for ANY card that satisfies the owner's rule (free - reserved - 31,016 >= 2 GiB, < 3 jobs, no OOM in the last 5 min), then runs gpu_once on it
+    subprocess.Popen([PY, os.path.abspath(__file__), "--child"] + sys.argv[1:], cwd=ROOT, env=env, start_new_session=True, stdout=open(f"{OUT}/chooser.log", "ab"), stderr=subprocess.STDOUT); print("started the chooser (detached)", OUT); sys.exit(0)
+import time
+while True:
+    el, info = G.eligible(31016)
+    if a.card is not None and a.card in el: card = a.card; break
+    if a.card is None and el: card = el[0]; break
+    time.sleep(30)
+g = [PY, f"{ROOT}/tools/partner_ub/gpu_once.py", "--card", str(card), "--job", "G_NOD_PORT_RUN", "--peak", "31016", "--out", f"{OUT}/launch", "--"] + cmd
+G.mark_launch(card, os.getpid(), 31016)
+print(time.strftime("%Y-%m-%dT%H:%M:%S"), "launching on card", card, flush=True)
+sys.exit(subprocess.run(g, cwd=ROOT, env=env).returncode)

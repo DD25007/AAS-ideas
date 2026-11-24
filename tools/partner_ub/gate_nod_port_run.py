@@ -7,7 +7,7 @@ import os, sys, subprocess, argparse, json
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.path.dirname(HERE)); sys.path.insert(0, HERE)
 import gpu_rule as G
 PY = "/storage/dd25007/conda_envs/hitl/bin/python"; OUT = "/bhallukah/dd25007/phaseUB/gates/nod_port"
-ap = argparse.ArgumentParser(); ap.add_argument("--card", type=int, default=None); a = ap.parse_args()
+ap = argparse.ArgumentParser(); ap.add_argument("--card", type=int, default=None); ap.add_argument("--child", action="store_true"); a = ap.parse_args()
 os.makedirs(f"{OUT}/logs", exist_ok=True); os.makedirs(f"{OUT}/state", exist_ok=True); os.makedirs(f"{OUT}/state_save", exist_ok=True); os.makedirs(f"{OUT}/launch", exist_ok=True)
 flags = subprocess.run([PY, f"{ROOT}/tools/partner_q/plan.py", "flags", "Q30", "0", OUT], capture_output=True, text=True, check=True).stdout.split()          # also writes OUT/plan.json
 cmd = [PY, "-u", f"{ROOT}/scripts/train_forkserver.py", "-d", "wildlife", "--subset", "combined", "-s", "ConSam", "--seed", "1", "--split-seed", "0", "--canonical-pairs", "--data-dir", "/storage/dd25007/AAS-ideas/dataroot",

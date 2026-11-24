@@ -40,9 +40,9 @@ case("waits while a sq224 run has not ended", not os.path.exists(f"{ub}/part1_se
 ub = tree(dict(clustercontrast=50.0, pplr=45.0, ice=41.0)); r = run("auto_part2.py", ub); sel = json.load(open(f"{ub}/part1_selection.json")); jobs = json.load(open(f"{ub}/sched/jobs.json")); p2 = [j for j in jobs if j["part"] == "part2"]
 case("selects the two highest bases", sel["selected"] == ["clustercontrast", "pplr"])
 sb = {b for b in ("clustercontrast", "pplr")}; p2s = [j for j in p2 if j["base"] in sb]; p2o = [j for j in p2 if j["base"] not in sb]
-case("queues 24 jobs for the two selected bases (3 arms x 4 seeds) and, owner addendum 1, 32 for the other four (AAS + SKY x 4 seeds, no Q30)", len(p2s) == 24 and {j["mode"] for j in p2s} == {"aas", "q30", "gt"} and len(p2o) == 32 and {j["mode"] for j in p2o} == {"aas", "gt"} and {j["base"] for j in p2o} == {"ice", "purification", "rtmem", "threec"})
+case("queues 24 jobs for the two selected bases (AAS, NODQ30, SKY x 4 seeds) and, owner addendum 1, 32 for the other four (AAS + SKY x 4 seeds, no Q30)", len(p2s) == 24 and {j["mode"] for j in p2s} == {"aas", "nodq30", "gt"} and len(p2o) == 32 and {j["mode"] for j in p2o} == {"aas", "gt"} and {j["base"] for j in p2o} == {"ice", "purification", "rtmem", "threec"})
 case("others: prio 1.5 + 0.01 x rank, highest USL mean first (ice 41 first); selected bases prio 1", all(j["prio"] == 1 for j in p2s) and min(j["prio"] for j in p2o if j["base"] == "ice") == 1.5 and all(1.5 < j["prio"] < 2 for j in p2o if j["base"] != "ice") and sel["others"][0] == "ice" and sel["skipped"] == {})
-case("B-Q30 seed s depends on B-AAS seed s", all(j["deps"] == [j["name"].replace("Q30", "AAS")] for j in p2 if j["mode"] == "q30") and all("deps" not in j for j in p2 if j["mode"] != "q30"))
+case("B-NODQ30 seed s depends on B-AAS seed s and on gates/NOD_OK", all(j["deps"] == [j["name"].replace("NODQ30", "AAS")] and j["requires"][0].endswith("gates/NOD_OK") for j in p2 if j["mode"] == "nodq30") and all("deps" not in j for j in p2 if j["mode"] != "nodq30"))
 run("auto_part2.py", ub); case("idempotent (second call adds nothing)", len([j for j in json.load(open(f"{ub}/sched/jobs.json")) if j["part"] == "part2"]) == 56)
 # 2b skip rule: a base more than 5 pp below SpCL-USL-SQ, a base with a failed seed -> skipped and listed, nothing launched for it
 ub = tree(dict(clustercontrast=50.0, pplr=45.0, ice=41.0, rtmem=30.0, threec=42.0), over={("purification", 2): dict(verdict="GAVE_UP", no_eval=True)}); run("auto_part2.py", ub); sel = json.load(open(f"{ub}/part1_selection.json")); jobs = json.load(open(f"{ub}/sched/jobs.json"))
@@ -74,9 +74,11 @@ ub = tempfile.mkdtemp(prefix="ubtest_"); os.makedirs(f"{ub}/sched", exist_ok=Tru
 for s in range(4):
     fake_eval(f"{ub}/part1/spcl/sq224/off/s{s}", 45.0 + s * 0.1)
     for b, m in (("pplr", 50.0), ("ice", 49.0)): fake_eval(f"{ub}/part1/{b}/sq224/off/s{s}", m + s * 0.1)
-    for mode, m in (("aas", 58.0), ("q30", 66.0), ("gt", 70.0)):
-        d = f"{ub}/part2/pplr/sq224/{mode}/s{s}"; fake_eval(d, m + s * 0.1); fake_rec(d, 60000 if mode != "q30" else 59000)
+    for mode, m in (("aas", 58.0), ("nodq30", 66.0), ("gt", 70.0)):
+        d = f"{ub}/part2/pplr/sq224/{mode}/s{s}"; fake_eval(d, m + s * 0.1); fake_rec(d, 60000 if mode != "nodq30" else 59000)
         if mode == "aas": fake_rec(d, 60000)
+        if mode == "nodq30": open(f"{d}/attempt_0.log", "a").write("[nod-guard] installed (UB_DINO_GUARD=1)\n[nod-guard] DINO_ACCESS=0 epoch=10 blocked=[]\n[nod-guard] DINO_ACCESS=0 epoch=20 blocked=[]\n[nod-guard] DINO_ACCESS=0 final blocked=[]\n")
+for s in range(4): fake_eval(f"{ub}/part2/spcl/sq224/nodq30/s{s}", 60.0 + s * 0.1)
 for s in range(4):
     for mode, m in (("aas", 52.0), ("gt", 66.0)):
         d = f"{ub}/part2/ice/sq224/{mode}/s{s}"; fake_eval(d, m + s * 0.1); fake_rec(d, 60000)
@@ -85,9 +87,11 @@ r = subprocess.run([PY, f"{HERE}/collect.py"], env=dict(os.environ, UB_ROOT=ub, 
 x = res.get("readings", {}).get("pplr", {})
 case("collect.py runs on a synthetic tree", r.returncode == 0 and bool(res))
 case("BASE-VS-SPCL: PPLR (50.0) vs SpCL (45.0) is BETTER with p = 0.0286", res.get("BASE-VS-SPCL", {}).get("pplr", {}).get("verdict") == "BETTER" and abs(res["BASE-VS-SPCL"]["pplr"]["p"] - 0.02857) < 1e-3)
-case("AAS-HELPS-B and Q30-ON-B (pairs 59,000 <= 60,000) are positive", x.get("AAS-HELPS-B", {}).get("verdict") == "HELPS" and x.get("Q30-ON-B", {}).get("verdict") == "YES")
+case("AAS-HELPS-B and NODQ30-ON-B (pairs 59,000 <= 60,000) are positive", x.get("AAS-HELPS-B", {}).get("verdict") == "HELPS" and x.get("NODQ30-ON-B", {}).get("verdict") == "YES")
 case("gap closed is computed from B-USL and B-SKY", abs(x.get("gap_closed", {}).get("AAS", -1) - (58.15 - 50.15) / (70.15 - 50.15)) < 1e-6)
-case("BASE-UNDER-AL / BASE-UNDER-Q30 use the Phase R comparators", x.get("BASE-UNDER-AL", {}).get("verdict") in ("BETTER", "WORSE", "NO DIFFERENCE DETECTED") and "BASE-UNDER-Q30" in x)
+case("BASE-UNDER-AL uses the Phase R C0-SQ; BASE-UNDER-NODQ30 uses our own NOD-Q30-SQ runs (pplr NODQ30 66.15 vs 60.15: BETTER); NODQ30-ON-SPCL is reported", x.get("BASE-UNDER-AL", {}).get("verdict") in ("BETTER", "WORSE", "NO DIFFERENCE DETECTED") and x.get("BASE-UNDER-NODQ30", {}).get("verdict") == "BETTER" and res.get("readings", {}).get("NODQ30-ON-SPCL", {}).get("verdict") in ("YES", "NO"))
+gq = res.get("runs", {}).get("part2/pplr/sq224/nodq30", {}).get("0", {}).get("guard", {}); ga = res.get("runs", {}).get("part2/pplr/sq224/aas", {}).get("0", {}).get("guard", {})
+case("addendum 2: the guard log is read per run (DINO_ACCESS=0 at every round and at the end -> zero; a run without the line is pre-addendum)", gq.get("dino_access_zero") is True and gq.get("round_lines") == 2 and ga.get("pre_addendum") is True and ga.get("dino_access_zero") is False)
 
 xi = res.get("readings", {}).get("ice", {}); ab = res.get("across_bases", {})
 case("addendum 1: AAS-HELPS-B, BASE-UNDER-AL, gap closed and ceiling for a non-selected base (ice: USL 49.15, AAS 52.15, SKY 66.15)", xi.get("AAS-HELPS-B", {}).get("verdict") == "HELPS" and "BASE-UNDER-AL" in xi and "BASE-UNDER-Q30" not in xi and abs(xi["aas_gap_closed"]["ratio_of_means"] - (52.15 - 49.15) / (66.15 - 49.15)) < 1e-6 and abs(xi["ceiling"]["room"] - 17.0) < 1e-6)

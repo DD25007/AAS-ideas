@@ -60,8 +60,14 @@ class Run:
         a, B = self.a, J.BASES.get(self.a.base)
         if a.base == "spcl":
             sq = ["--train-input", "sq224"] if a.recipe == "sq224" else []
+            nod = []
+            if a.mode == "nodq30":          # NOD-Q30-SQ (addendum 2): MS0 Part A's NOD-Q30 command line with --train-input sq224 = Phase R's Q30-SQ flags (tools/partner_r/plan.py, from the C0-SQ run records) + --merge-no-dino
+                assert a.recipe == "sq224" and not self.smoke, "NOD-Q30-SQ is a full sq224 run"
+                fl = subprocess.run([PY, f"{self.tree}/tools/partner_r/plan.py", "flags", "Q30SQ", str(a.seed), self.out], capture_output=True, text=True, check=True).stdout.split()
+                nod = ["-s", "ConSam", "--merge-queries", "fuse_u", "--merge-no-dino", "--merge-state-dir", f"{self.out}/state", *fl]; sq = []          # the Q30SQ flags carry --train-input sq224
+                os.makedirs(f"{self.out}/state", exist_ok=True)
             c = [PY, "-u", f"{self.tree}/scripts/train_forkserver.py", "-d", "wildlife", "--subset", "combined", "--seed", "1", "--split-seed", "0", "--canonical-pairs", "--data-dir", "/storage/dd25007/AAS-ideas/dataroot",
-                 "-j", "6", "--deterministic", "--train-seed", str(a.seed), "--fast-rerank", *sq, "--resume-save-epochs", "10,20,30,40", "--save-state", f"{self.out}/state_save", "--save-rerank-epochs", "99",
+                 "-j", "6", "--deterministic", "--train-seed", str(a.seed), "--fast-rerank", *sq, *nod, "--resume-save-epochs", "10,20,30,40", "--save-state", f"{self.out}/state_save", "--save-rerank-epochs", "99",
                  "--logs-dir", f"{self.out}/logs"]
             if self.smoke: c += ["--epochs", str(self.smoke[0]), "--iters", str(self.smoke[1])]
             nw = sorted(glob.glob(f"{self.out}/logs/resume_epoch*.pth"), key=lambda p: int(p.rsplit("epoch", 1)[1].split(".")[0]))

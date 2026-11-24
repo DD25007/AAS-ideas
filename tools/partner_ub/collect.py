@@ -1,6 +1,6 @@
 """Phase UB collect: every finished run of Part 1 / Part 1 oracle-K / Part 2, the statistics and the readings of the prereg ("Readings"), applied mechanically.  CPU only.
 Macro / micro: <run>/eval_external.json (macro_mAP over the 13 datasets, closed queries, final-epoch model, x100) and <run>/eval/evaluation_metrics_*.json (per dataset).
-Comparators of our repo (Phase R, seeds 0-3, not rerun): C0-SQ (SpCL + AAS), Q30-SQ, SKY-SQ from /bhallukah/dd25007/phaseR/r_result.json; SpCL-USL-SQ = our own Part 1 SpCL runs.
+Comparators of our repo (Phase R, seeds 0-3, not rerun): C0-SQ (SpCL + AAS), SKY-SQ; NOD-Q30-SQ = our own part2/spcl/sq224/nodq30 runs (addendum 2) from /bhallukah/dd25007/phaseR/r_result.json; SpCL-USL-SQ = our own Part 1 SpCL runs.
 Tests: exact two-sided permutation test, 4 + 4 (minimum p 0.0286), Hedges g.  Three-way rule: BETTER if diff >= +0.80 and p <= 0.0286, WORSE if <= -0.80 and p <= 0.0286, else NO DIFFERENCE DETECTED.
 Output <UB>/ub_result.json.   usage: collect.py [--out FILE]"""
 import os, sys, re, json, glob, itertools, datetime, hashlib
@@ -82,6 +82,10 @@ def load_run(part, base, recipe, mode, s):
     if r["compute_hours"] < 0.01 and r.get("wall_hours"): r["compute_hours"] = r["wall_hours"]; r["compute_hours_source"] = "wrapper wall clock (the attempt logs carry no timestamps)"
     if os.path.exists(f"{d}/vram.csv"): r["vram_peak_mib"] = max(int(float(l.split(",")[1])) for l in open(f"{d}/vram.csv") if "," in l)
     if os.path.exists(f"{d}/plan.json"): r["plan"] = json.load(open(f"{d}/plan.json"))
+    # addendum 2: the DINOv2 guard log of every attempt: `[nod-guard] DINO_ACCESS=<n> final` (and one per question round); "pre-addendum" = a run (or attempt) that started before the guard existed
+    txt = "".join(open(f, errors="replace").read() for f in files); fin = re.findall(r"\[nod-guard\] DINO_ACCESS=(\d+) final", txt); rnd = re.findall(r"\[nod-guard\] DINO_ACCESS=(\d+) epoch=", txt)
+    r["guard"] = dict(final_lines=len(fin), final_values=sorted(set(fin)), round_lines=len(rnd), round_values=sorted(set(rnd)), installed="[nod-guard] installed" in txt,
+                      dino_access_zero=bool(fin) and set(fin) == {"0"} and set(rnd) <= {"0"}, pre_addendum=not fin)
     kf = glob.glob(f"{d}/K_per_epoch.json")
     if kf: r["K_per_epoch"] = json.load(open(kf[0]))
     return r
@@ -89,7 +93,7 @@ def load_run(part, base, recipe, mode, s):
 
 def phase_r():
     R = json.load(open(PR))["runs"]; out = {}
-    for arm, nm in (("C0SQ", "C0-SQ"), ("Q30SQ", "Q30-SQ"), ("SKYSQ", "SKY-SQ")):
+    for arm, nm in (("C0SQ", "C0-SQ"), ("SKYSQ", "SKY-SQ")):          # Phase R's Q30-SQ (with DINOv2) is no longer a comparator (addendum 2)
         out[nm] = {int(s): dict(macro=x["macro"], micro=x["micro"], per_dataset=x["per_dataset"], pairs=x.get("pairs"), merge_questions=x.get("merge_questions")) for s, x in R[arm].items()}
     return out
 
@@ -109,8 +113,9 @@ def main():
     sel = json.load(open(f"{UB}/part1_selection.json")) if os.path.exists(f"{UB}/part1_selection.json") else None
     P2 = sel["selected"] if sel else []; OTH = sel.get("others", []) if sel else []          # owner addendum 1: B-AAS and B-SKY on every other runnable base too
     for b in P2:
-        for m in ("aas", "q30", "gt"):
+        for m in ("aas", "nodq30", "gt"):
             for s in SEEDS: put("part2", b, "sq224", m, s)
+    for s in SEEDS: put("part2", "spcl", "sq224", "nodq30", s)          # NOD-Q30-SQ (addendum 2): the DINOv2-free SpCL comparator
     for b in OTH:
         for m in ("aas", "gt"):
             for s in SEEDS: put("part2", b, "sq224", m, s)
@@ -143,28 +148,31 @@ def main():
     rd_ = {}
     if full(sp) and "C0-SQ" in cmp_:
         C0 = [cmp_["C0-SQ"][s]["macro"] for s in SEEDS]; t = compare(C0, M(sp)); t["verdict"] = "HELPS" if (t["diff"] >= MDE and t["p"] <= PMIN) else "NO HELP DETECTED"; rd_["AAS-HELPS-SPCL"] = t
+        if full("part2/spcl/sq224/nodq30"):
+            t2 = compare(M("part2/spcl/sq224/nodq30"), C0); t2["verdict"] = "YES" if (t2["diff"] >= MDE and t2["p"] <= PMIN) else "NO"; rd_["NODQ30-ON-SPCL"] = t2
     for b in P2 + OTH:
-        k0, ka, kq, kg = (f"part1/{b}/sq224/off", f"part2/{b}/sq224/aas", f"part2/{b}/sq224/q30", f"part2/{b}/sq224/gt"); x = {}
+        k0, ka, kq, kg = (f"part1/{b}/sq224/off", f"part2/{b}/sq224/aas", f"part2/{b}/sq224/nodq30", f"part2/{b}/sq224/gt"); x = {}; kn = "part2/spcl/sq224/nodq30"
         if full(k0) and full(ka):
             t = compare(M(ka), M(k0)); t["verdict"] = "HELPS" if (t["diff"] >= MDE and t["p"] <= PMIN) else "NO HELP DETECTED"; x["AAS-HELPS-B"] = t
             t = compare(M(ka), [cmp_["C0-SQ"][s]["macro"] for s in SEEDS]); t["verdict"] = three_way(t); x["BASE-UNDER-AL"] = t
-        if full(kq):
-            t = compare(M(kq), [cmp_["Q30-SQ"][s]["macro"] for s in SEEDS]); t["verdict"] = three_way(t); x["BASE-UNDER-Q30"] = t
+        if full(kq) and full(kn):
+            t = compare(M(kq), M(kn)); t["verdict"] = three_way(t); x["BASE-UNDER-NODQ30"] = t
         if full(kq) and full(ka):
             Ns = {s: runs[ka][s]["pairs"] for s in SEEDS}; ok = all(runs[kq][s]["pairs"] is not None and runs[kq][s]["pairs"] <= Ns[s] for s in SEEDS)
-            t = compare(M(kq), M(ka)); t["pairs_le_N_every_seed"] = ok; t["verdict"] = "YES" if (t["diff"] >= MDE and t["p"] <= PMIN and ok) else "NO"; x["Q30-ON-B"] = t
+            t = compare(M(kq), M(ka)); t["pairs_le_N_every_seed"] = ok; t["verdict"] = "YES" if (t["diff"] >= MDE and t["p"] <= PMIN and ok) else "NO"; x["NODQ30-ON-B"] = t
         if full(k0) and full(kg):
             b0, sky = np.mean(M(k0)), np.mean(M(kg)); x["gap_closed"] = {}
             if sky > b0:
-                for nm, kk in (("AAS", ka), ("Q30", kq)):
+                for nm, kk in (("AAS", ka), ("NODQ30", kq)):
                     if full(kk): x["gap_closed"][nm] = float((np.mean(M(kk)) - b0) / (sky - b0))
-            if full(sp) and all(len(cmp_[n]) == 4 for n in ("C0-SQ", "Q30-SQ", "SKY-SQ")):
-                s0, sk = np.mean(M(sp)), np.mean([cmp_["SKY-SQ"][s]["macro"] for s in SEEDS]); x["gap_closed_spcl"] = {"AAS": float((np.mean([cmp_["C0-SQ"][s]["macro"] for s in SEEDS]) - s0) / (sk - s0)), "Q30": float((np.mean([cmp_["Q30-SQ"][s]["macro"] for s in SEEDS]) - s0) / (sk - s0))}
+            if full(sp) and all(len(cmp_[n]) == 4 for n in ("C0-SQ", "SKY-SQ")):
+                s0, sk = np.mean(M(sp)), np.mean([cmp_["SKY-SQ"][s]["macro"] for s in SEEDS]); x["gap_closed_spcl"] = {"AAS": float((np.mean([cmp_["C0-SQ"][s]["macro"] for s in SEEDS]) - s0) / (sk - s0))}
+                if full(kn): x["gap_closed_spcl"]["NODQ30"] = float((np.mean(M(kn)) - s0) / (sk - s0))
         if full(k0) and full(kg):
             u, g_ = np.array(M(k0)), np.array(M(kg)); x["ceiling"] = dict(sky_mean=float(g_.mean()), sky_sd=float(g_.std(ddof=1)), usl_mean=float(u.mean()), room=float(g_.mean() - u.mean()), sky_sq=float(np.mean([cmp_["SKY-SQ"][s]["macro"] for s in SEEDS])))
             if full(ka): a_ = np.array(M(ka)); x["aas_gap_closed"] = dict(ratio_of_means=float((a_.mean() - u.mean()) / (g_.mean() - u.mean())) if g_.mean() > u.mean() else None, mean_over_seeds=float(np.mean((a_ - u) / (g_ - u))) if (g_ > u).all() else None, gain=float(a_.mean() - u.mean()))
         if full(ka): x["pairs_asked_AAS"] = dict(base=float(np.mean([runs[ka][s]["pairs"] for s in SEEDS])), spcl_C0SQ=float(np.mean([cmp_["C0-SQ"][s]["pairs"] for s in SEEDS])))
-        if full(kq): x["Q30_questions_per_seed"] = {s: runs[kq][s]["merge_questions"] for s in SEEDS}
+        if full(kq): x["NODQ30_questions_per_seed"] = {s: runs[kq][s]["merge_questions"] for s in SEEDS}
         rd_[b] = x
     res["readings"] = rd_
     # owner addendum 1: across bases (descriptive, 7 points: the bases with B-AAS and B-SKY + SpCL), Spearman rho only

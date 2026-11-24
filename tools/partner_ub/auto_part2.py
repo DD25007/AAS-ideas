@@ -4,10 +4,10 @@ When EVERY sq224 Part 1 run (spcl and the six bases, seeds 0-3, mode off) has en
   - writes <UB>/part1_selection.json (mean sq224 macro mAP per base over seeds 0-3, the two highest bases, per-run flags);
   - if a selected base is NOT RUNNABLE (a run GAVE_UP / EXIT0_NO_CKPT / POST_FAILED, or fewer than four finished seeds) or had a crash that was not resumed cleanly (an attempt that died after writing a resume file
     and whose successor did not load it), writes <UB>/sched/NEEDS_DECISION.txt and queues nothing;
-  - otherwise appends the Part 2 jobs to <UB>/sched/jobs.json: per selected base B-AAS (mode aas), B-Q30 (q30, depends on the B-AAS run of the same seed) and B-SKY (mode gt), recipe sq224, seeds 0-3.
+  - otherwise appends the Part 2 jobs to <UB>/sched/jobs.json: per selected base B-AAS (mode aas), B-NODQ30 (nodq30, DINOv2-free; addendum 2 replaced Q30; depends on the B-AAS run of the same seed and on gates/NOD_OK) and B-SKY (mode gt), recipe sq224, seeds 0-3.
 Part 2 jobs carry prio 1 (same as the sq224 Part 1 runs, ahead of the 256x128 runs).
 Owner addendum 1 (23 Nov 2026, reports/phaseUB_addendum1.md): for EVERY OTHER base B that is runnable (four sq224 USL runs finished, no unresumed crash, USL mean not more than 5 pp below SpCL-USL-SQ) the arms B-AAS (mode aas) and B-SKY
-(mode gt), seeds 0-3, are queued too (no B-Q30): prio 1.5 + 0.01 x rank (rank 0 = highest USL mean), i.e. after the two selected bases' arms (prio 1) and before the 256x128 Part 1 runs (prio 2); a skipped base is listed with its reason in
+(mode gt), seeds 0-3, are queued too (no B-NODQ30): prio 1.5 + 0.01 x rank (rank 0 = highest USL mean), i.e. after the two selected bases' arms (prio 1) and before the 256x128 Part 1 runs (prio 2); a skipped base is listed with its reason in
 part1_selection.json ("skipped")."""
 import os, sys, json, glob, re
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
@@ -78,11 +78,11 @@ def main():
     sel["others"].sort(key=lambda b: -sel["per_base"][b]["mean_macro"]); json.dump(sel, open(f"{J.UB}/part1_selection.json", "w"), indent=1)
     for b in sel["selected"]:
         for s in SEEDS:
-            for mode, tag in (("aas", "AAS"), ("q30", "Q30"), ("gt", "SKY")):
+            for mode, tag in (("aas", "AAS"), ("nodq30", "NODQ30"), ("gt", "SKY")):
                 name = f"P2_{b}_sq224_{tag}_s{s}"
                 if name in have: continue
                 j = dict(name=name, part="part2", base=b, recipe="sq224", mode=mode, seed=s, peak=peaks.get(b, PEAK_FALLBACK[b]), prio=1, out=J.run_dir("part2", b, "sq224", mode, s))
-                if mode == "q30": j["deps"] = [f"P2_{b}_sq224_AAS_s{s}"]
+                if mode == "nodq30": j["deps"] = [f"P2_{b}_sq224_AAS_s{s}"]; j["requires"] = [f"{J.UB}/gates/NOD_OK"]
                 new.append(j)
     for rank, b in enumerate(sel["others"]):
         for s in SEEDS:
@@ -91,7 +91,7 @@ def main():
                 if name in have: continue
                 new.append(dict(name=name, part="part2", base=b, recipe="sq224", mode=mode, seed=s, peak=peaks.get(b, PEAK_FALLBACK[b]), prio=round(1.5 + 0.01 * rank, 3), out=J.run_dir("part2", b, "sq224", mode, s)))
     tmp = f"{SD}/jobs.json.tmp"; json.dump(jobs + new, open(tmp, "w"), indent=1); os.replace(tmp, f"{SD}/jobs.json")
-    open(f"{SD}/part2_queued.txt", "w").write(f"{len(new)} Part 2 jobs queued: selected {sel['selected']} (AAS, Q30, SKY), others {sel['others']} (AAS, SKY); skipped {sel['skipped']}\n")
+    open(f"{SD}/part2_queued.txt", "w").write(f"{len(new)} Part 2 jobs queued: selected {sel['selected']} (AAS, NODQ30, SKY), others {sel['others']} (AAS, SKY); skipped {sel['skipped']}\n")
 
 
 main()

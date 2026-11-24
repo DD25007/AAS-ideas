@@ -10,6 +10,19 @@ def startup():
     import pathlib, importlib.metadata, numpy   # noqa: F401  (imported BEFORE the guard patches io.open: pathlib's accessor keeps io.open as a class attribute, and a Python function there would be bound as a method (TypeError); MS0 installed the guard after torch had been imported)
     import torch, tqdm   # noqa: F401
     from ours.nod import guard
+    # library-file exemption (as MS0 Part B's guard exemption): a path under the Python environment's prefix is a library file, never data (transformers lists its own model files, among them mm_grounding_dino/ and dinov2/
+    # modules, when it is first imported: blocking that would make every import of wildlife_tools / spcl fail).  The model-construction hooks (torch.hub / timm / transformers names) and every path outside the prefix stay blocked.
+    prefixes = tuple(os.path.join(os.path.realpath(p), "") for p in {sys.prefix, sys.base_prefix, sys.exec_prefix})
+    orig = guard.is_dino
+    def is_dino(x, _o=orig):
+        try:
+            sp = os.path.realpath(os.fspath(x)) if not isinstance(x, int) else ""
+        except (TypeError, ValueError):
+            sp = ""
+        if isinstance(sp, bytes): sp = sp.decode(errors="replace")
+        if sp and sp.startswith(prefixes): return False
+        return _o(x)
+    guard.is_dino = is_dino
     guard.install()
     atexit.register(lambda: print(f"[nod-guard] DINO_ACCESS={guard.access_count()} final blocked={guard._S['blocked']}", flush=True))
     print("[nod-guard] installed (UB_DINO_GUARD=1)", flush=True)

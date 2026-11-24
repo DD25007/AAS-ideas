@@ -84,8 +84,12 @@ def load_run(part, base, recipe, mode, s):
     if os.path.exists(f"{d}/plan.json"): r["plan"] = json.load(open(f"{d}/plan.json"))
     # addendum 2: the DINOv2 guard log of every attempt: `[nod-guard] DINO_ACCESS=<n> final` (and one per question round); "pre-addendum" = a run (or attempt) that started before the guard existed
     txt = "".join(open(f, errors="replace").read() for f in files); fin = re.findall(r"\[nod-guard\] DINO_ACCESS=(\d+) final", txt); rnd = re.findall(r"\[nod-guard\] DINO_ACCESS=(\d+) epoch=", txt)
-    r["guard"] = dict(final_lines=len(fin), final_values=sorted(set(fin)), round_lines=len(rnd), round_values=sorted(set(rnd)), installed="[nod-guard] installed" in txt,
+    cmdtxt = open(f"{d}/cmd.txt", errors="replace").read() if os.path.exists(f"{d}/cmd.txt") else ""
+    code_path = mode in ("off", "aas", "gt") and "[dino-cache]" not in txt and "--merge-queries" not in cmdtxt and "dino" not in cmdtxt.lower()          # addendum 2a: code-path evidence for a pre-guard run in a mode that cannot reach DINOv2 code
+    r["guard"] = dict(code_path_verified=bool(code_path), final_lines=len(fin), final_values=sorted(set(fin)), round_lines=len(rnd), round_values=sorted(set(rnd)), installed="[nod-guard] installed" in txt,
                       dino_access_zero=bool(fin) and set(fin) == {"0"} and set(rnd) <= {"0"}, pre_addendum=not fin)
+    g = r["guard"]; g["status"] = "DINO_ACCESS=0 logged" if g["dino_access_zero"] else ("pre-guard, code-path verified" if (g["pre_addendum"] and code_path) else "NOT ADMISSIBLE (no guard log, no code-path evidence)")
+    if mode == "nodq30" and not g["dino_access_zero"]: g["status"] = "EXCLUDED: nodq30 without DINO_ACCESS=0 logged (mandatory, addendum 2a)"
     kf = glob.glob(f"{d}/K_per_epoch.json")
     if kf: r["K_per_epoch"] = json.load(open(kf[0]))
     return r
@@ -104,6 +108,7 @@ def main():
     def put(part, base, recipe, mode, s):
         r = load_run(part, base, recipe, mode, s); key = f"{part}/{base}/{recipe}/{mode}"
         if r is None: notes.append(f"{key}/s{s}: not finished"); return
+        if r["guard"]["status"].startswith(("EXCLUDED", "NOT ADMISSIBLE")): notes.append(f"{key}/s{s}: {r['guard']['status']}"); return
         runs.setdefault(key, {})[s] = r
     for b in ["spcl"] + BASES:
         for rc in J.RECIPES:

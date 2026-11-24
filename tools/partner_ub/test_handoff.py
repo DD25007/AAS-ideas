@@ -78,11 +78,14 @@ for s in range(4):
         d = f"{ub}/part2/pplr/sq224/{mode}/s{s}"; fake_eval(d, m + s * 0.1); fake_rec(d, 60000 if mode != "nodq30" else 59000)
         if mode == "aas": fake_rec(d, 60000)
         if mode == "nodq30": open(f"{d}/attempt_0.log", "a").write("[nod-guard] installed (UB_DINO_GUARD=1)\n[nod-guard] DINO_ACCESS=0 epoch=10 blocked=[]\n[nod-guard] DINO_ACCESS=0 epoch=20 blocked=[]\n[nod-guard] DINO_ACCESS=0 final blocked=[]\n")
-for s in range(4): fake_eval(f"{ub}/part2/spcl/sq224/nodq30/s{s}", 60.0 + s * 0.1)
+GL = "[nod-guard] installed (UB_DINO_GUARD=1)\n[nod-guard] DINO_ACCESS=0 epoch=10 blocked=[]\n[nod-guard] DINO_ACCESS=0 final blocked=[]\n"
+for s in range(4):
+    fake_eval(f"{ub}/part2/spcl/sq224/nodq30/s{s}", 60.0 + s * 0.1); open(f"{ub}/part2/spcl/sq224/nodq30/s{s}/attempt_0.log", "w").write(GL)
+fake_eval(f"{ub}/part2/rtmem/sq224/nodq30/s0", 70.0)          # a nodq30 run WITHOUT the guard line: excluded from every table (addendum 2a: mandatory for runs that can ask merge questions)
 for s in range(4):
     for mode, m in (("aas", 52.0), ("gt", 66.0)):
         d = f"{ub}/part2/ice/sq224/{mode}/s{s}"; fake_eval(d, m + s * 0.1); fake_rec(d, 60000)
-json.dump(dict(selected=["pplr"], others=["ice"], per_base={}), open(f"{ub}/part1_selection.json", "w"))
+json.dump(dict(selected=["pplr", "rtmem"], others=["ice"], per_base={}), open(f"{ub}/part1_selection.json", "w"))
 r = subprocess.run([PY, f"{HERE}/collect.py"], env=dict(os.environ, UB_ROOT=ub, PYTHONHASHSEED="0"), capture_output=True, text=True); res = json.load(open(f"{ub}/ub_result.json")) if os.path.exists(f"{ub}/ub_result.json") else {}
 x = res.get("readings", {}).get("pplr", {})
 case("collect.py runs on a synthetic tree", r.returncode == 0 and bool(res))
@@ -96,5 +99,6 @@ case("addendum 2: the guard log is read per run (DINO_ACCESS=0 at every round an
 xi = res.get("readings", {}).get("ice", {}); ab = res.get("across_bases", {})
 case("addendum 1: AAS-HELPS-B, BASE-UNDER-AL, gap closed and ceiling for a non-selected base (ice: USL 49.15, AAS 52.15, SKY 66.15)", xi.get("AAS-HELPS-B", {}).get("verdict") == "HELPS" and "BASE-UNDER-AL" in xi and "BASE-UNDER-Q30" not in xi and abs(xi["aas_gap_closed"]["ratio_of_means"] - (52.15 - 49.15) / (66.15 - 49.15)) < 1e-6 and abs(xi["ceiling"]["room"] - 17.0) < 1e-6)
 case("addendum 1: across-bases points (pplr, ice; spcl has no C0-SQ comparator here) are reported without a test", set(ab.get("points", {})) >= {"pplr", "ice"} and "test" not in json.dumps(ab).replace("no test", ""))
+case("addendum 2a: a pre-guard run of a mode that cannot reach DINOv2 code is admitted as 'pre-guard, code-path verified'; a nodq30 run without the guard line is excluded", res.get("runs", {}).get("part2/pplr/sq224/aas", {}).get("0", {}).get("guard", {}).get("status") == "pre-guard, code-path verified" and "part2/rtmem/sq224/nodq30" not in res.get("runs", {}) and any("EXCLUDED: nodq30" in n for n in res.get("notes", [])))
 print("\n".join([""]), end="")
 sys.exit(1 if fails else 0)

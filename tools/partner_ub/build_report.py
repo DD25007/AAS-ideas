@@ -99,8 +99,8 @@ def main():
     rows = []
     for k, d in sorted(runs.items()):
         gs = [d[s].get("guard", {}) for s in sorted(d, key=int)]
-        rows.append([k, len(gs), sum(1 for g in gs if g.get("dino_access_zero")), sum(1 for g in gs if g.get("pre_addendum")), sorted({v for g in gs for v in g.get("final_values", [])})])
-    T.append("## DINOv2 guard (addendum 2): runs with `DINO_ACCESS=0` logged at the end (and at every question round) / runs that started before the guard existed\n\n" + table(["arm", "runs", "DINO_ACCESS=0 logged", "pre-addendum (no guard line)", "final values seen"], rows))
+        rows.append([k, len(gs), sum(1 for g in gs if g.get("dino_access_zero")), sum(1 for g in gs if g.get("status") == "pre-guard, code-path verified"), sorted({v for g in gs for v in g.get("final_values", [])})])
+    T.append("## DINOv2 guard (addendum 2): runs with `DINO_ACCESS=0` logged at the end (and at every question round) / runs that started before the guard existed\n\n" + table(["arm", "runs", "DINO_ACCESS=0 logged", "pre-guard, code-path verified", "final values seen"], rows))
     # ---- gates
     G = []
     for fn in sorted(glob.glob(f"{UB}/gates/status/*.json")):

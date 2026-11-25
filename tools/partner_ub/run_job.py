@@ -158,18 +158,29 @@ class Run:
 
     def train(self):
         stages = ("main",) if self.a.base == "spcl" else J.BASES[self.a.base]["stages"]
-        att = len(glob.glob(f"{self.out}/attempt_*.log")); quick = 0
+        att = len(glob.glob(f"{self.out}/attempt_*.log")); quick = 0; sigs = []
         for st in stages:
             while not self.stage_done(st):
                 cmd, cwd = self.cmd(st)
                 open(f"{self.out}/cmd.txt", "a").write(f"{now()} attempt {att} stage {st} cwd={cwd}: {' '.join(cmd)}\n")
                 t0 = time.time(); rc = self.run_group(cmd, cwd, f"{self.out}/attempt_{att}.log", f"attempt{att}:{st}"); att += 1
                 if rc == 0 and self.stage_done(st): break
+                if rc == 0 and getattr(self.a, "guard_hooktest", False): self.w("guard hook test: exit 0 by design"); open(f"{self.out}/run.done", "w").write("FINISHED (guard hook test)"); return False
                 if rc == 0: self.w("exit 0 but no final checkpoint"); open(f"{self.out}/run.done", "w").write("EXIT0_NO_CKPT"); return False
                 quick = quick + 1 if time.time() - t0 < 300 else 0
-                if quick >= 6 or att >= 40: self.w("giving up"); open(f"{self.out}/run.done", "w").write("GAVE_UP"); return False
+                sigs.append(self.fail_sig(att - 1)); same = len(sigs) >= 4 and len(set(sigs[-4:])) == 1 and sigs[-1] and not re.search(r"out of memory|CUDA|cuda|alloc|Killed|Terminated", sigs[-1])
+                if same: self.w(f"the same error in {4} attempts in a row ({sigs[-1]}): a deterministic failure")
+                if quick >= 6 or att >= 40 or same: self.w("giving up"); open(f"{self.out}/run.done", "w").write("GAVE_UP"); return False
                 time.sleep(60 if not self.smoke else 5)
         return True
+
+    def fail_sig(self, n):
+        """the last error line of attempt n's log (retrying a deterministic failure 39 times cost hours: 25 Nov, ICE guard hook test)"""
+        try:
+            t = open(f"{self.out}/attempt_{n}.log", errors="replace").read()[-6000:]
+            L = [l.strip() for l in t.splitlines() if re.match(r"^\s*(\w+\.)*\w*(Error|Exception)\b", l) or "Error:" in l]
+            return L[-1][:200] if L else ""
+        except Exception: return ""
 
     def final_ckpt(self):
         B = J.BASES.get(self.a.base)

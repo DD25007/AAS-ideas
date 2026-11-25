@@ -7,8 +7,9 @@ import os, sys, atexit
 
 def startup():
     if os.environ.get("UB_DINO_GUARD") != "1": return
-    import pathlib, importlib.metadata, numpy   # noqa: F401  (imported BEFORE the guard patches io.open: pathlib's accessor keeps io.open as a class attribute, and a Python function there would be bound as a method (TypeError); MS0 installed the guard after torch had been imported)
-    import torch, tqdm   # noqa: F401
+    import torch   # noqa: F401  FIRST, as in an unguarded run: torch's import sets MKL_THREADING_LAYER=GNU, but only when numpy has not been imported yet; importing numpy first left the variable unset and every DataLoader
+                   # worker (forkserver) died with "mkl-service + Intel(R) MKL: MKL_THREADING_LAYER=INTEL is incompatible with libgomp" (3C, 25 Nov)
+    import pathlib, importlib.metadata, numpy, tqdm   # noqa: F401  (imported BEFORE the guard patches io.open: pathlib's accessor keeps io.open as a class attribute, and a Python function there would be bound as a method (TypeError); MS0 installed the guard after torch had been imported)
     from ours.nod import guard
     # library-file exemption (as MS0 Part B's guard exemption): a path under the Python environment's prefix is a library file, never data (transformers lists its own model files, among them mm_grounding_dino/ and dinov2/
     # modules, when it is first imported: blocking that would make every import of wildlife_tools / spcl fail).  The model-construction hooks (torch.hub / timm / transformers names) and every path outside the prefix stay blocked.

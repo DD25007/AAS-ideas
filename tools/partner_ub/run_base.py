@@ -25,6 +25,19 @@ if __name__ == "__main__":
                 time.sleep(15)
         torch.cuda.empty_cache = lambda *a, **k: None
         print(f"[ub-ballast] {gb:g} GiB reserved after {time.time() - t0:.0f} s; reserved now {torch.cuda.memory_reserved() / 2**30:.1f} GiB; empty_cache disabled", flush=True)
+    if os.environ.get("UB_PROBE_LABELS"):
+        # Purification gate addendum (27 Nov 2026), default off = no-op: a read-only tap on DBSCAN.fit_predict.  It calls the original, saves the returned labels (int32) to <UB_PROBE_LABELS>/dbscan_call<n>.npy, prints the cluster
+        # count and returns the array unchanged (no number changes).  UB_PROBE_EXIT=1: exit 0 right after the first call (the epoch-0 probe of Test 1: no training iteration runs).
+        import numpy as _np
+        from sklearn.cluster import DBSCAN as _DB
+        _orig, _calls = _DB.fit_predict, [0]
+        def _fit_predict(self, X, *a, **k):
+            lab = _orig(self, X, *a, **k); d = os.environ["UB_PROBE_LABELS"]; os.makedirs(d, exist_ok=True)
+            _np.save(f"{d}/dbscan_call{_calls[0]}.npy", _np.asarray(lab).astype(_np.int32))
+            print(f"[probe] DBSCAN call {_calls[0]}: {len(set(_np.asarray(lab).tolist()) - {-1})} clusters, {int((_np.asarray(lab) == -1).sum())} un-clustered, labels saved to {d}", flush=True); _calls[0] += 1
+            if os.environ.get("UB_PROBE_EXIT") == "1": print("[probe] exit after the epoch-0 labels (no training)", flush=True); sys.exit(0)
+            return lab
+        _DB.fit_predict = _fit_predict
     script = os.path.abspath(sys.argv[1])
     if os.environ.get("UB_NO_SCRIPT_DIR") != "1": sys.path.insert(0, os.path.dirname(script))      # 3C: its modules are package-qualified (patch 01); the script dir holds a `utils` package that would shadow our utils.py
     sys.path.insert(0, os.getcwd())

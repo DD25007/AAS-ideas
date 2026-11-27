@@ -26,7 +26,7 @@ class Run:
     def __init__(self, a):
         self.a = a; self.tree = os.path.abspath(a.tree); self.out = a.out or J.run_dir(a.part, a.base, a.recipe, a.mode, a.seed); os.makedirs(self.out, exist_ok=True)
         self.name = f"{a.base}/{a.recipe}/{a.mode}/s{a.seed}"; self.log = open(f"{self.out}/wrapper.log", "a")
-        self.smoke = tuple(int(x) for x in a.smoke.split(":")) if a.smoke else None
+        self.smoke = tuple(int(x) for x in a.smoke.split(":")) if a.smoke else None; self.probe_dir = None
 
     def w(self, *x):
         self.log.write(f"{now()} " + " ".join(str(i) for i in x) + "\n"); self.log.flush()
@@ -40,6 +40,8 @@ class Run:
         if self.a.base == "threec": e.update(UB_NO_SCRIPT_DIR="1")
         if getattr(self.a, "guard_hooktest", False): e.update(UB_GUARD_HOOKTEST="1")
         e.update(UB_DINO_GUARD="1")                                  # addendum 2: the DINOv2 guard in every run of this phase
+        if self.probe_dir: e.update(UB_PROBE_LABELS=self.probe_dir, UB_PROBE_EXIT="1")                    # Purification gate addendum, Test 1: epoch-0 probe (label tap + exit after the first DBSCAN call)
+        elif getattr(self.a, "save_labels", False): e.update(UB_PROBE_LABELS=f"{self.out}/stage_teacher/probe")    # Test 2: the same tap in a full teacher run (no exit)
         if self.a.base != "spcl": e.update(UB_BALLAST_GB=f"{max(4.0, (self.a.peak - 3072) / 1024):.1f}")       # owner 25 Nov: hold the measured peak (minus 3 GiB for the context and faiss) from the start of every attempt: see run_base.py
         os.makedirs(e["TMPDIR"], exist_ok=True); return e
 
@@ -157,7 +159,7 @@ class Run:
         return os.path.exists(f"{sd}/logs/{B['ckpt']}")
 
     def train(self):
-        stages = ("main",) if self.a.base == "spcl" else J.BASES[self.a.base]["stages"]
+        stages = ("main",) if self.a.base == "spcl" else (("teacher",) if getattr(self.a, "teacher_only", False) else J.BASES[self.a.base]["stages"])      # --teacher-only: Purification gate addendum (the gate compares the teacher stage only)
         att = len(glob.glob(f"{self.out}/attempt_*.log")); quick = 0; sigs = []
         for st in stages:
             while not self.stage_done(st):
@@ -208,9 +210,26 @@ class Run:
                 rel = os.path.relpath(f, self.out); os.makedirs(os.path.dirname(f"{dst}/{rel}"), exist_ok=True); shutil.copyfile(f, f"{dst}/{rel}"); n += os.path.getsize(f)
         self.w(f"backup {n} bytes -> {dst}")
 
+    def probe(self):
+        """Purification gate addendum, Test 1: N epoch-0 probes (label tap + exit after the first DBSCAN call) of the same command line, one after the other, each through the GPU rule; labels in <out>/rep<i>/dbscan_call0.npy"""
+        a = self.a; att = len(glob.glob(f"{self.out}/attempt_*.log")); fails = 0
+        for i in range(a.probe_reps):
+            f = f"{self.out}/rep{i}/dbscan_call0.npy"
+            while not os.path.exists(f):
+                self.probe_dir = f"{self.out}/rep{i}"; os.makedirs(self.probe_dir, exist_ok=True)
+                cmd, cwd = self.cmd("teacher")
+                open(f"{self.out}/cmd.txt", "a").write(f"{now()} probe {i} attempt {att} cwd={cwd}: {' '.join(cmd)}\n")
+                self.run_group(cmd, cwd, f"{self.out}/attempt_{att}.log", f"probe{i}:teacher"); att += 1
+                if os.path.exists(f): open(f"{self.out}/rep{i}/card.txt", "w").write(str(self.a.card)); self.w(f"probe {i} done on card {self.a.card}"); break
+                fails += 1
+                if fails >= 30: self.w("giving up (30 failed probe attempts)"); open(f"{self.out}/run.done", "w").write("GAVE_UP"); return 1
+                time.sleep(60)
+        self.probe_dir = None; open(f"{self.out}/run.done", "w").write("FINISHED (probe)"); return 0
+
     def go(self):
         self.w(f"wrapper start {self.name} card {self.a.card} tree {self.tree} smoke {self.smoke}")
-        if os.path.exists(f"{self.out}/run.done") and open(f"{self.out}/run.done").read().strip() == "FINISHED": return 0
+        if os.path.exists(f"{self.out}/run.done") and open(f"{self.out}/run.done").read().strip() in ("FINISHED", "FINISHED (probe)"): return 0
+        if getattr(self.a, "probe_reps", 0): return self.probe()
         if not self.train(): return 1
         open(f"{self.out}/train.done", "w").write("TRAINED")
         if self.a.no_post: open(f"{self.out}/run.done", "w").write("FINISHED"); return 0
@@ -225,4 +244,7 @@ if __name__ == "__main__":
     ap.add_argument("--kill-after", type=int, default=None, help="smoke: simulated crash after this epoch (resume test)"); ap.add_argument("--variant", default="full", choices=["full", "nohook"]); ap.add_argument("--loss-trace", type=int, default=0); ap.add_argument("--no-post", action="store_true", help="smoke / gate runs that need no evaluation")
     ap.add_argument("--pin-card", action="store_true", help="G-hook-off: never move to another card while waiting (the three runs of a base must share one card)")
     ap.add_argument("--ub-k", default="labelfree", choices=["labelfree", "oracle"], help="3C only: the oracle-K arm")
+    ap.add_argument("--probe-reps", type=int, default=0, help="Purification gate addendum, Test 1: N epoch-0 label probes in a row (no training)")
+    ap.add_argument("--teacher-only", action="store_true", help="Purification gate addendum: the teacher stage only (the gate compares the teacher's 50 losses)")
+    ap.add_argument("--save-labels", action="store_true", help="Purification gate addendum, Test 2: the DBSCAN label tap in a full teacher run (<out>/stage_teacher/probe/dbscan_call0.npy)")
     a = ap.parse_args(); sys.exit(Run(a).go())

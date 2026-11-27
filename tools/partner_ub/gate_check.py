@@ -111,6 +111,18 @@ def gdata():
     return dict(gate="G-data", ok=bool(ok), per_base=res, reference={k: dict(n=v["n"], sha256=v["sha256"]) for k, v in fp.items()})
 
 
+def purif_override(b, h):
+    """Purification gate addendum (27 Nov 2026, reports/phaseUB_addendum_purif_gate.md): for Purification only, G-hook-off is decided by Test 2 (matched-label comparison) once gates/purif_addendum/verdict.json exists;
+    the comparison of the earlier rule stays in `original`.  Same threshold (0.0578), like-with-like runs.  Before the verdict file exists nothing changes (the earlier FAIL stands)."""
+    if b != "purification": return h
+    v = f"{G}/purif_addendum/verdict.json"
+    if not os.path.exists(v): return h
+    try: d = json.load(open(v))
+    except Exception: return h
+    if d.get("test2") not in ("PASS", "FAIL"): return h
+    return dict(gate="G-hook-off", base=b, ok=(d["test2"] == "PASS"), rule="purification gate addendum (matched labels)", verdict=d, result=f"{G}/purif_addendum/result.json", original=h)
+
+
 def wj(name, d): os.makedirs(ST, exist_ok=True); json.dump(d, open(f"{ST}/{name}.json", "w"), indent=1)
 
 
@@ -124,7 +136,7 @@ def main():
     glob_ok = bool(g_eval and all(gp.values()) and lay and gd); out["global"] = dict(g_eval=g_eval, g_hook_port=gp, g_layout=lay, g_data=gd)
     peaks = json.load(open(f"{G}/peaks.json")) if os.path.exists(f"{G}/peaks.json") else {}
     for b in BASES:
-        s = smoke(b); wj(f"G-smoke_{b}", s); h = hookoff(b); wj(f"G-hook-off_{b}", h)
+        s = smoke(b); wj(f"G-smoke_{b}", s); h = purif_override(b, hookoff(b)); wj(f"G-hook-off_{b}", h)
         k = None
         if b == "threec": k = gk(); wj("G-K", k)
         if s["vram_peak_mib"] and s["ok"] is True: peaks[b] = int(-(-s["vram_peak_mib"] // 500) * 500)

@@ -112,7 +112,7 @@ def final():
     res = dict(addendum="reports/phaseUB_addendum_purif_gate.md", thresh=THRESH, test1=t1, test2=dict(verdict=t2, why=why, matched_pairs=P, nohook_clusters=NH_counts, hookoff_new_clusters=HO_new_counts,
                existing_hookoff_clusters={n: (None if ho_old(n, d)["labels"] is None else int(len(set(ho_old(n, d)["labels"].tolist()) - {-1}))) for n, d in EXISTING_HO}, tapped_nohook_vs_old_ABC_max_abs_diff_info=info))
     json.dump(res, open(f"{OUT}/result.json", "w"), indent=1)
-    if t2 in ("PASS", "FAIL") and t1["verdict"] != "INCOMPLETE": json.dump(dict(test1=t1["verdict"], test2=t2, why=why), open(f"{OUT}/verdict.json", "w"), indent=1)
+    if t2 in ("PASS", "FAIL"): json.dump(dict(test1=t1["verdict"], test2=t2, why=why), open(f"{OUT}/verdict.json", "w"), indent=1)
     return res
 
 

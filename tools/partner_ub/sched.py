@@ -90,7 +90,10 @@ def main():
             p = subprocess.Popen(cmd, cwd=TREE, start_new_session=True, stdout=open(f"{j['out']}/wrapper.stdout", "ab"), stderr=subprocess.STDOUT)
             st["launched"][j["name"]] = dict(pid=p.pid, card=card, t=now()); G.mark_launch(card, p.pid, pk); json.dump(st, open(STATE, "w"), indent=1)
             cache.clear()
-        if not pending: log("all jobs finished"); break
+        if not pending:
+            if os.path.exists(f"{SD}/part2_queued.txt") or os.path.exists(f"{SD}/NEEDS_DECISION.txt") or a.dry: log("all jobs finished"); break
+            if not st.get("idle_logged"): log("every job of the list is launched or finished; Part 2 is not queued yet: staying alive for auto_part2.py (28 Nov 2026: the loop ended here on 27 Nov 21:02 and its side jobs stopped)"); st["idle_logged"] = True
+        else: st.pop("idle_logged", None)
         if a.dry: break
         time.sleep(15)                       # owner 22 Nov: shorter gap before a freed card is noticed (was 60 s)
 

@@ -86,3 +86,45 @@ Camera 0 everywhere; 256x128 recipe overrides every base's input size (PPLR: 384
 
 ## Not done yet (next steps, in prompt order)
 Adapters, the six patch sets, `eval_external.py` + G-eval, `al_hook/`, the remaining gates, smokes, the cost estimate, then Part 1.
+
+
+## Purification gate addendum (27 Nov 2026; owner decision after the Purification G-hook-off FAIL)
+
+**Hash and code.** Addendum text (owner's decision verbatim + operational definitions): `reports/phaseUB_addendum_purif_gate.md`, sha256 `59742be57c3c0e0243cca8776e14772674740fa6ebeb27ff154f46b31a0a3f3c` (`reports/phaseUB_addendum_purif_gate.sha256.txt`), committed as `df82665` on 27 Nov 10:33 IST, before any run under it. Code: `d090df6` (label tap in `run_base.py`, env `UB_PROBE_LABELS`, default off; `run_job.py --probe-reps/--teacher-only/--save-labels`; `purif_gate.py` driver; `purif_gate_eval.py`; `gate_check.py` override for Purification only), `a57cfa6` (see deviations). The loss threshold (prereg line 82, deviation 6) is unchanged: 0.0578007698059082. Results: `/bhallukah/dd25007/phaseUB/gates/purif_addendum/{result.json,verdict.json,driver.log,grep_other_bases.txt}`.
+
+**Why the gate failed first (Step A, read-only).** The 50 compared hook-off losses came from one clean attempt (attempt 7; attempts 0-6 died of CUDA OOM or a CUDA error, no attempt resumed, no argument changed). The difference started at iteration 0 (4.561 vs 4.895; 48 of 50 iterations above the 0.058 spread; maximum 1.119 at iteration 5). The hook is a no-op (`OffHook` returns the labels; `epoch0_labels_in` and `epoch0_labels_base` array-equal; call site after `fit_predict`; no RNG in `al_hook/*.py`). The hook-off run's epoch-0 clustering found 927 clusters, the three no-hook runs 928.
+
+### Test 1: base non-determinism (no hook involved) -> **CONFIRMED-BASE-ND**
+Six epoch-0 probes of the no-hook teacher build (`build_nohook`, 256x128, seed 0, same arguments as the hookoff2 no-hook runs, UB guard on, exit right after the first `DBSCAN.fit_predict`; arrays compared with `numpy.array_equal` by script):
+
+| probe | card | clusters | un-clustered | array group |
+|---|---|---|---|---|
+| 0 | 1 | 927 | 4570 | X |
+| 1 | 5 | 928 | 4566 | Y |
+| 2 | 5 | 928 | 4566 | Y |
+| 3 | 5 | 928 | 4566 | Y |
+| 4 | 5 | 928 | 4566 | Y |
+| 5 | 1 | 927 | 4570 | X |
+
+Distinct label arrays: **2** (X = probes 0, 5; Y = probes 1-4). Pairwise: within a group 0 images differ; between X and Y 5,994 images have a different raw label (cluster ids shift) and **44 images change cluster membership** after matching clusters by overlap. (Probe 0's first attempt died of CUDA OOM at 13:40; the retry is the one counted.)
+Information, by script: the hook-off gate run's 927 array (hookoff2, attempt 7) is array-equal to probe 0's 927 array; the round-1 hook-off 928 array is array-equal to probes 1-4 and to the tapped no-hook run of Test 2. **The hook-off and no-hook builds produce the same two label arrays; the difference between them in the failed comparison is which of the two arrays the run happened to draw.**
+Not separable with this sample: card vs. run-to-run. In Test 1 the split coincides with the card (card 1: 927 twice, card 5: 928 four times), but the hookoff2 hook-off attempts, all pinned to card 0, gave 928, 928, 928, 927, 928, 927. Six probes on two cards cannot tell the two apart.
+Script lines of the base: `Purification_train_usl_teacher.py:118-122` seeds and sets `cudnn.deterministic = True`, `:131` sets `cudnn.benchmark = True`; its clustering uses the faiss GPU kNN (`faiss_utils.py:19-100`) before DBSCAN.
+
+### Test 2: matched-label gate -> **PASS**
+Pair (first and only matched pair; the order of examination was fixed in code before any run): hook-off teacher run `gates/hookoff/purification/off` (round 1, 22 Nov, card 2, one clean attempt) and the new tapped no-hook teacher run `purif_addendum/t2_nohook_1` (27 Nov 13:05-13:30, card 2, teacher stage only, 50 losses). Epoch-0 label arrays array-equal (928 clusters); **max |hook-off - no-hook| over the first 50 losses = 0.0** <= 0.0578 (bit-identical). The new no-hook run against the old no-hook runs: A 0.0, B 0.0578, C 0.0 (information; B is the run that set the spread). Budget used: 1 of 6 no-hook runs, 0 of 6 new hook-off attempts.
+Verdict files: `verdict.json` {test1: CONFIRMED-BASE-ND, test2: PASS}; `gates/PASS_purification` written by `gate_check.py` on 27 Nov 13:32 (replacing `FAIL_purification`; the earlier comparison stays in `gates/status/G-hook-off_purification.json` under `original`). Purification's Part 1 runs started the same day (sq224 s0 at 14:40; 256x128 s1-s3 later).
+**Note for every Purification number in this report:** its epoch-0 clustering is non-deterministic (Test 1; `cudnn.benchmark = True` after `cudnn.deterministic = True`, lines 118-131; faiss GPU kNN), so two runs with the same seed can start from different pseudo-labels (44 images move). Its seed-to-seed sd is reported as usual; the base's code was not changed.
+**Not measured:** a loss-matched pair at the 927 array (no loss-traced no-hook run drew 927; the hookoff2 hook-off run at 927 has no no-hook run with the same labels and a 50-loss trace); whether the card or run-to-run noise decides 927 vs 928; the same check for the student stage.
+
+### Information item (no change made): other bases, `grep` (file:line in `grep_other_bases.txt`)
+Every base's training script sets `cudnn.benchmark = True` after `cudnn.deterministic = True` (ClusterContrast `cluster_contrast_train_usl.py:116/125`, ICE `unsupervised_train.py:122/130`, PPLR `train_pplr.py:138-139` sets `benchmark = False` and `train_pplr_cam.py:143` sets it back to True, RTMem `RTMem_train_usl.py:131/172`, 3C `CCC/main.py:53/271`). All six compute the Jaccard distance through a faiss GPU kNN (`StandardGpuResources` / `bfKnn` in each `faiss_utils.py`) before DBSCAN or k-means. The non-determinism found in Purification is therefore plausible in all of them; it is a property of the bases as released, covered by reporting the spread over seeds 0-3.
+
+### Deviations and notes for this addendum
+1. Tie-break for several matched pairs ("the first pair in the examination order decides, all are reported") is in `purif_gate_eval.py`, committed (`d090df6`) before any run; it is not in the addendum text. (Moot: one pair.)
+2. `a57cfa6`: `verdict.json` is written as soon as Test 2 is decided, without waiting for Test 1 (the addendum makes the PASS flag depend on Test 2 only). It was changed after Test 2 passed and before Test 1 finished; `result.json`/`verdict.json` were rewritten when the six probes were in.
+3. The runs were launched by a detached driver, not through the scheduler (the running scheduler did not know the new flags); the wrapper's GPU rule applied (peak 25,000 MiB; measured teacher smoke peak 24,344 MiB). The wrapper moves between cards while waiting, so the cards of the probes were not chosen.
+4. Cost: Test 2 no-hook run 25 min x 1 card; six probes about 8-60 min each (waiting for memory not counted), one OOM retry: about 1.5 GPU-h in total.
+
+## Operational incident: the scheduler exited on 27 Nov 21:02 (found 28 Nov 12:22)
+`sched.py` ends its loop when no job is pending; at 21:02 on 27 Nov every job of the list was launched or finished (the last launch: Purification 256x128 s3), so it logged "all jobs finished" and exited, which also stopped its two side jobs (`gate_check.py`, `auto_part2.py`, every 5 min) for 15 h. Running wrappers are independent and were not affected; no job was lost; Part 2 had not been due (the sq224 Part 1 runs were still open). Fix `2e5bc19`: the scheduler stays alive until `sched/part2_queued.txt` or `NEEDS_DECISION.txt` exists. Restarted on 28 Nov 12:26 after a `--dry` pass that launched nothing; it adopted the running wrappers. This was not noticed earlier because my watch on the scheduler's death had been replaced by a watch on the gate addendum.

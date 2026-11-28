@@ -3,5 +3,5 @@
 set -euo pipefail
 H=$(cd "$(dirname "$0")" && pwd); D=${1:-$H/build}
 "$H/../apply_patches_common.sh" "$H" "$D" "${2:-99}"
-source /bhallukah/dd25007/phaseV/env.sh
+source "${UB_PHASEV_ENV:-/bhallukah/dd25007/phaseV/env.sh}"      # dgx-b200: DGX copy of env.sh via UB_PHASEV_ENV
 $PY "$H/adapter/build_ext.py" "$D" | tail -2

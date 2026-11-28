@@ -8,8 +8,8 @@ The GROUND-TRUTH identity in `pool` entries is carried for the evaluation and fo
 import os, sys, hashlib
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
-os.environ.setdefault("HITL_GALLERY_CACHE", "/storage/dd25007/AAS-ideas/.cache/gallery")
-DATAROOT = "/storage/dd25007/AAS-ideas/dataroot"
+os.environ.setdefault("HITL_GALLERY_CACHE", os.environ.get("UB_GALLERY_CACHE", "/storage/dd25007/AAS-ideas/.cache/gallery"))      # dgx-b200: UB_* overrides (unset = airawat)
+DATAROOT = os.environ.get("UB_DATA_ROOT", "/storage/dd25007/AAS-ideas/dataroot")
 EXPECT = dict(pool=20565, query=7626, gallery=8630)
 
 

@@ -8,14 +8,14 @@
 --expect-macro M --tol T (percent points) makes the run a gate: exit 2 when |macro - M| > T.
 usage: eval_external.py --base spcl --ckpt PATH --run DIR --out feats.npz [--expect-macro 60.723 --tol 0.01] [--device cuda:0] [--need-mib N]"""
 import os, sys, json, time, argparse, importlib
-os.environ.setdefault("TORCH_HOME", "/bhallukah/dd25007/phaseV/cache/torch")
+os.environ.setdefault("TORCH_HOME", os.environ.get("UB_TORCH_HOME", "/bhallukah/dd25007/phaseV/cache/torch"))
 os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, ROOT); sys.path.insert(0, HERE)
 import numpy as np, torch
 from torch import nn
 
-POOL = "/storage/dd25007/AAS-ideas/tools/fragment_sim/data/pool.npz"
+POOL = os.environ.get("UB_POOL", "/storage/dd25007/AAS-ideas/tools/fragment_sim/data/pool.npz")      # dgx-b200: re-prefixed DGX copy via UB_POOL (unset = airawat)
 
 
 class PoolDS(torch.utils.data.Dataset):          # module level: forkserver workers must be able to pickle it

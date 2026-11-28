@@ -2,7 +2,7 @@
 Cython 3.0.11 is installed only for this build, to --target /bhallukah/dd25007/envs/cython_build (pip, no change to the `hitl` env); the compiled .so files do not need Cython at run time.  Compiler flags as the
 repository's setup.py (-fopenmp).  upstream/ is never touched."""
 import os, sys, subprocess
-dest = os.path.abspath(sys.argv[1]); CY = "/bhallukah/dd25007/envs/cython_build"
+dest = os.path.abspath(sys.argv[1]); CY = os.environ.get("UB_CYTHON_DIR", "/bhallukah/dd25007/envs/cython_build")      # dgx-b200: override via UB_CYTHON_DIR
 setup = f'''
 import numpy as np
 from setuptools import Extension, setup

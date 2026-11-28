@@ -16,7 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.pat
 sys.path.insert(0, HERE)
 import gpu_rule as G, jobs as J
 
-PY = "/storage/dd25007/conda_envs/hitl/bin/python"
+PY = os.environ.get("UB_PY", "/storage/dd25007/conda_envs/hitl/bin/python")          # dgx-b200: path overrides via UB_* env (unset = the airawat values)
 
 
 def now(): return time.strftime("%Y-%m-%dT%H:%M:%S")
@@ -33,8 +33,8 @@ class Run:
 
     # ---------------------------------------------------------------- command lines
     def env(self):
-        e = dict(os.environ); e.update(PYTHONHASHSEED="0", CUBLAS_WORKSPACE_CONFIG=":4096:8", CUDA_VISIBLE_DEVICES=str(self.a.card), HITL_GALLERY_CACHE="/storage/dd25007/AAS-ideas/.cache/gallery",
-                                       TMPDIR="/storage/dd25007/phaseUB_tmp", TORCH_HOME="/bhallukah/dd25007/phaseV/cache/torch", HF_HUB_OFFLINE="1",
+        e = dict(os.environ); e.update(PYTHONHASHSEED="0", CUBLAS_WORKSPACE_CONFIG=":4096:8", CUDA_VISIBLE_DEVICES=str(self.a.card), HITL_GALLERY_CACHE=os.environ.get("UB_GALLERY_CACHE", "/storage/dd25007/AAS-ideas/.cache/gallery"),
+                                       TMPDIR=os.environ.get("UB_TMPDIR", "/storage/dd25007/phaseUB_tmp"), TORCH_HOME=os.environ.get("UB_TORCH_HOME", "/bhallukah/dd25007/phaseV/cache/torch"), HF_HUB_OFFLINE="1",
                                        PYTHONPATH=f"{self.tree}:{self.tree}/tools/partner_ub:" + e.get("PYTHONPATH", ""), RUN_MEMLOG=f"{self.out}/memlog.json")
         if self.a.base == "spcl": e.update(OOM_GUARD="1", OOM_GUARD_BALLAST_GB="14")
         if self.a.base == "threec": e.update(UB_NO_SCRIPT_DIR="1")
@@ -69,7 +69,7 @@ class Run:
                 fl = subprocess.run([PY, f"{self.tree}/tools/partner_r/plan.py", "flags", "Q30SQ", str(a.seed), self.out], capture_output=True, text=True, check=True).stdout.split()
                 nod = ["-s", "ConSam", "--merge-queries", "fuse_u", "--merge-no-dino", "--merge-state-dir", f"{self.out}/state", *fl]; sq = []          # the Q30SQ flags carry --train-input sq224
                 os.makedirs(f"{self.out}/state", exist_ok=True)
-            c = [PY, "-u", f"{self.tree}/scripts/train_forkserver.py", "-d", "wildlife", "--subset", "combined", "--seed", "1", "--split-seed", "0", "--canonical-pairs", "--data-dir", "/storage/dd25007/AAS-ideas/dataroot",
+            c = [PY, "-u", f"{self.tree}/scripts/train_forkserver.py", "-d", "wildlife", "--subset", "combined", "--seed", "1", "--split-seed", "0", "--canonical-pairs", "--data-dir", os.environ.get("UB_DATA_ROOT", "/storage/dd25007/AAS-ideas/dataroot"),
                  "-j", "6", "--deterministic", "--train-seed", str(a.seed), "--fast-rerank", *sq, *nod, "--resume-save-epochs", "10,20,30,40", "--save-state", f"{self.out}/state_save", "--save-rerank-epochs", "99",
                  "--logs-dir", f"{self.out}/logs"]
             if self.smoke: c += ["--epochs", str(self.smoke[0]), "--iters", str(self.smoke[1])]
@@ -202,7 +202,7 @@ class Run:
         return True
 
     def backup(self):
-        dst = J.backup_dir(self.a.part, self.a.base, self.a.recipe, self.a.mode, self.a.seed); free = shutil.disk_usage("/storage/dd25007").free
+        dst = J.backup_dir(self.a.part, self.a.base, self.a.recipe, self.a.mode, self.a.seed); free = shutil.disk_usage(os.environ.get("UB_BACKUP_FS", "/storage/dd25007")).free
         if free < 50 * 2**30: self.w(f"backup skipped: {free / 2**30:.0f} GB free on /storage < 50 GB"); return
         os.makedirs(dst, exist_ok=True); n = 0
         for pat in ("**/checkpoint_final.pth.tar", "logs/checkpoint_50.pth.tar", "labels/*", "logs_hook/merge_fuse/questions_epoch*.jsonl", "logs_hook/run_record.json", "feats/*", "eval_external.json", "stage_*/logs/checkpoint_final.pth.tar", "stage_*/labels/*"):

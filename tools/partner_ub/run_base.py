@@ -6,7 +6,7 @@ import multiprocessing as mp, os, runpy, sys, importlib.util
 
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.path.dirname(HERE))
 if __name__ == "__main__":
-    mp.set_start_method("forkserver", force=True)
+    mp.set_start_method(os.environ.get("UB_MP_START", "forkserver"), force=True)      # dgx-b200: UB_MP_START=fork on the DGX (forkserver workers die there: /dev/shm semaphores vanish, see ub_dgx_setup_report.md); unset = forkserver as before
     if os.environ.get("UB_DINO_GUARD") == "1": sys.path.insert(0, HERE); import ub_guard_boot; ub_guard_boot.startup()          # Phase UB addendum 2: the DINOv2 guard of every run
     spec = importlib.util.spec_from_file_location("tfs", os.path.join(ROOT, "scripts", "train_forkserver.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
     if os.environ.get("RUN_MEMLOG"): m._start_memlog(os.environ["RUN_MEMLOG"])

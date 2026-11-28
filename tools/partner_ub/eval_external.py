@@ -55,7 +55,7 @@ def load_model(base, ckpt, device):
 
 
 def main():
-    import multiprocessing as mp; mp.set_start_method("forkserver", force=True)
+    import multiprocessing as mp; mp.set_start_method(os.environ.get("UB_MP_START", "forkserver"), force=True)  # dgx-b200: UB_MP_START=fork on the DGX (forkserver DataLoader workers fail there); unset = forkserver as before
     ap = argparse.ArgumentParser(); ap.add_argument("--base", required=True); ap.add_argument("--ckpt", required=True); ap.add_argument("--run", required=True); ap.add_argument("--out", required=True)
     ap.add_argument("--device", default="cuda:0"); ap.add_argument("--expect-macro", type=float, default=None); ap.add_argument("--tol", type=float, default=0.01)
     ap.add_argument("--need-mib", type=int, default=18728); ap.add_argument("--epoch-index", type=int, default=49, help="the evaluation file index: <epoch>+1 in the file name (49 -> *_50.json)")

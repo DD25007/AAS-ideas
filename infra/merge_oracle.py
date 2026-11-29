@@ -34,11 +34,43 @@ DINO_CACHE_DEFAULT = "/bhallukah/dd25007/phaseD3/dino_pool.npy"
 
 
 # ------------------------------------------------------------------ flags
+def _ints(spec):
+    return [int(x) for x in str(spec).split(",") if x.strip() != ""]
+
+
+def split_by_shares(total, shares):
+    """Phase R: split `total` questions over the rounds by `shares` (Fractions summing to 1): floors, then the remainder one question at a time to the largest fractional parts, ties to the earlier round.
+    For equal shares of 1/k this is total//k (+1 for the first total%k rounds), i.e. Phase Q / W's rule exactly."""
+    fl = [(total * f).__floor__() for f in shares]; rem = total - sum(fl)
+    order = sorted(range(len(shares)), key=lambda i: (-(total * shares[i] - fl[i]), i))
+    for i in order[:rem]:
+        fl[i] += 1
+    assert sum(fl) == total
+    return fl
+
+
 def merge_epochs(args):
     if getattr(args, "merge_queries", "off") == "off":
         return set()
-    ks = [int(x) for x in str(args.merge_cycles).split(",") if x.strip() != ""]
+    if getattr(args, "merge_epochs", None):                  # Phase W: explicit merge epochs (may lie between AL cycles); default None = the cycles of --merge-cycles
+        return set(_ints(args.merge_epochs))
+    ks = _ints(args.merge_cycles)
     return {int(args.al_offset) + k * int(args.eval_step) for k in ks}
+
+
+def merge_q(args, epoch):
+    """number of merge questions of the round at `epoch`: --merge-q-list[rank] (Phase W; rank = position among the sorted merge epochs) or --merge-q-per-cycle"""
+    ql = getattr(args, "merge_q_list", None)
+    if not ql:
+        return int(args.merge_q_per_cycle)
+    return _ints(ql)[sorted(merge_epochs(args)).index(int(epoch))]
+
+
+def merge_cycle_index(args, epoch):
+    """cycle index recorded with a merge round: (epoch - al_offset) / eval_step as before; with --merge-epochs (Phase W) the 1-based position among the merge epochs"""
+    if getattr(args, "merge_epochs", None):
+        return sorted(merge_epochs(args)).index(int(epoch)) + 1
+    return (int(epoch) - int(args.al_offset)) // int(args.eval_step)
 
 
 def active(args, epoch):
@@ -47,7 +79,7 @@ def active(args, epoch):
 
 def any_flag(args):
     return (getattr(args, "merge_queries", "off") != "off" or getattr(args, "consam_cycle0_cut", 0)
-            or getattr(args, "human_pair_cap", None) is not None)
+            or getattr(args, "human_pair_cap", None) is not None or getattr(args, "merge_round_shares", None) not in (None, ""))
 
 
 def check_args(args, parser):
@@ -61,10 +93,44 @@ def check_args(args, parser):
         parser.error("--merge-queries is exclusive with --full-supervision and --oracle-merge")
     if args.merge_queries not in MODES:
         parser.error("--merge-queries must be one of " + "|".join(MODES))
+    if getattr(args, "merge_order", "p") not in ("p", "macro_norm"):
+        parser.error("--merge-order must be p|macro_norm")
+    if getattr(args, "merge_order", "p") != "p" and args.merge_queries not in ("fuse_u", "fuse_sel"):
+        parser.error("--merge-order macro_norm needs --merge-queries fuse_u|fuse_sel")
+    if getattr(args, "merge_order", "p") != "p" and getattr(args, "merge_routing", "off") != "off":
+        parser.error("--merge-order macro_norm is not defined together with --merge-routing")
+    if getattr(args, "merge_lf", None) and (args.merge_queries not in ("fuse_u", "fuse_sel") or getattr(args, "merge_routing", "off") != "off" or getattr(args, "merge_order", "p") != "p"):
+        parser.error("--merge-lf needs --merge-queries fuse_u|fuse_sel and is defined only with --merge-order p and --merge-routing off")
     if getattr(args, "merge_routing", "off") not in ("off", "yield"):
         parser.error("--merge-routing must be off|yield")
     if getattr(args, "merge_routing", "off") == "yield" and (args.merge_queries not in ("fuse_u", "fuse_sel") or args.human_pair_cap is None):
         parser.error("--merge-routing yield needs --merge-queries fuse_u|fuse_sel and --human-pair-cap")
+    if getattr(args, "merge_round_shares", None) not in (None, ""):      # Phase R: shares -> --merge-q-list (every downstream path is then the Phase W one)
+        from fractions import Fraction
+        if args.merge_queries not in ("fuse_u", "fuse_sel"):
+            parser.error("--merge-round-shares needs --merge-queries fuse_u|fuse_sel")
+        if getattr(args, "merge_q_list", None):
+            parser.error("--merge-round-shares is exclusive with --merge-q-list")
+        if not args.consam_cycle0_cut:
+            parser.error("--merge-round-shares needs --consam-cycle0-cut Q (Q = the total number of merge questions = the cut)")
+        try:
+            shares = [Fraction(x.strip()) for x in str(args.merge_round_shares).split(",")]
+        except (ValueError, ZeroDivisionError):
+            parser.error("--merge-round-shares must be a comma list of decimals or fractions")
+        if any(f < 0 for f in shares) or sum(shares) != 1:
+            parser.error("--merge-round-shares must be >= 0 and sum to 1")
+        if len(shares) != len(merge_epochs(args)):
+            parser.error("--merge-round-shares needs one share per merge round")
+        args.merge_q_list = ",".join(str(q) for q in split_by_shares(int(args.consam_cycle0_cut), shares))
+        print("[merge-round-shares]", json.dumps({"shares": [str(f) for f in shares], "Q": int(args.consam_cycle0_cut), "merge_q_list": args.merge_q_list}), flush=True)
+    wflags = [f for f in ("merge_epochs", "merge_q_list", "merge_warmup", "merge_refit") if getattr(args, f, None) not in (None, "")]
+    if wflags:                                               # Phase W flags: fuse modes, plain order, no routing, no LF
+        if args.merge_queries not in ("fuse_u", "fuse_sel") or getattr(args, "merge_routing", "off") != "off" or getattr(args, "merge_order", "p") != "p" or getattr(args, "merge_lf", None):
+            parser.error("--merge-epochs / --merge-q-list / --merge-warmup / --merge-refit need --merge-queries fuse_u|fuse_sel with --merge-order p, --merge-routing off and no --merge-lf")
+        if getattr(args, "merge_q_list", None) and len(_ints(args.merge_q_list)) != len(merge_epochs(args)):
+            parser.error("--merge-q-list needs one count per merge epoch")
+        if getattr(args, "merge_epochs", None) and len(set(_ints(args.merge_epochs))) != len(_ints(args.merge_epochs)):
+            parser.error("--merge-epochs has a repeated epoch")
     if args.merge_queries != "off":
         eps = merge_epochs(args)
         if not eps or any(e < 0 or e >= args.epochs for e in eps):
@@ -78,6 +144,8 @@ def reserve_after(args, epoch):
     """merge questions still to be asked at this epoch (after ConSam's select) and at later cycles"""
     if getattr(args, "merge_routing", "off") == "yield":      # E1 routing: the later cycles' merge budget is derived from what is left, ConSam keeps its own room (infra/merge_fuse.R_RES)
         return 0
+    if getattr(args, "merge_q_list", None):                  # Phase W
+        return sum(merge_q(args, e) for e in merge_epochs(args) if e >= epoch)
     return int(args.merge_q_per_cycle) * sum(1 for e in merge_epochs(args) if e >= epoch)
 
 
@@ -341,3 +409,12 @@ def update_record(record, epoch, sampler, ml_pairs, cl_pairs, mstats, cap_log):
     record._prev_consumed = consumed
     record.flush()
     print("[record]", json.dumps({k: v for k, v in rec.items() if k != "dataset_endpoints"}, default=str), flush=True)
+
+
+def update_record_off_cycle(record, epoch, ml_pairs, cl_pairs, mstats):
+    """Phase W (--merge-epochs): a merge round at an epoch that is not an AL cycle has no cycle entry in the run record; it is appended to record.d["merge_rounds_off_cycle"]
+    (created on first use, so a run without such a round keeps its old record).  consumed_this_cycle of the next cycle includes these answers."""
+    ml, cl = len(ml_pairs), len(cl_pairs)
+    record.d.setdefault("merge_rounds_off_cycle", []).append({"epoch": int(epoch), "ml_total": ml, "cl_total": cl, "consumed_total": ml + cl, "merge": mstats})
+    record.flush()
+    print("[record-off-cycle]", json.dumps({"epoch": int(epoch), "ml_total": ml, "cl_total": cl, "consumed_total": ml + cl, "asked": mstats.get("asked"), "same": mstats.get("same")}, default=str), flush=True)

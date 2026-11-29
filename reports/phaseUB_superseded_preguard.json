@@ -1,0 +1,220 @@
+{
+ "time": "2026-11-25T03:00:56",
+ "addendum": "2a (sha256 e23fda3a...)",
+ "reason": "pre-guard Part 1 runs started before addendum 2 and not finished: stopped, partial outputs moved, relaunched from scratch with the guard",
+ "n_runs": 21,
+ "n_running_when_stopped": 20,
+ "gpu_hours_lost_total": 112.1,
+ "runs": [
+  {
+   "job": "P1_clustercontrast_sq224_s0",
+   "out": "part1/clustercontrast/sq224/off/s0",
+   "was_running": true,
+   "wrapper_pid": 3624060,
+   "last_epoch_seen": 0,
+   "gpu_hours_lost": 1.3,
+   "pids_stopped": 2,
+   "moved_to": "superseded_preguard/part1/clustercontrast/sq224/off/s0"
+  },
+  {
+   "job": "P1_purification_sq224_s0",
+   "out": "part1/purification/sq224/off/s0",
+   "was_running": false,
+   "wrapper_pid": null,
+   "last_epoch_seen": 0,
+   "gpu_hours_lost": 0.2,
+   "pids_stopped": 0,
+   "moved_to": "superseded_preguard/part1/purification/sq224/off/s0"
+  },
+  {
+   "job": "P1_rtmem_sq224_s0",
+   "out": "part1/rtmem/sq224/off/s0",
+   "was_running": true,
+   "wrapper_pid": 1926267,
+   "last_epoch_seen": 24,
+   "gpu_hours_lost": 26.2,
+   "pids_stopped": 2,
+   "moved_to": "superseded_preguard/part1/rtmem/sq224/off/s0"
+  },
+  {
+   "job": "P1_threec_sq224_s0",
+   "out": "part1/threec/sq224/off/s0",
+   "was_running": true,
+   "wrapper_pid": 771715,
+   "last_epoch_seen": null,
+   "gpu_hours_lost": 0.0,
+   "pids_stopped": 1,
+   "moved_to": "superseded_preguard/part1/threec/sq224/off/s0"
+  },
+  {
+   "job": "P1_clustercontrast_sq224_s1",
+   "out": "part1/clustercontrast/sq224/off/s1",
+   "was_running": true,
+   "wrapper_pid": 3777298,
+   "last_epoch_seen": 0,
+   "gpu_hours_lost": 1.5,
+   "pids_stopped": 2,
+   "moved_to": "superseded_preguard/part1/clustercontrast/sq224/off/s1"
+  },
+  {
+   "job": "P1_rtmem_sq224_s1",
+   "out": "part1/rtmem/sq224/off/s1",
+   "was_running": true,
+   "wrapper_pid": 2617419,
+   "last_epoch_seen": 22,
+   "gpu_hours_lost": 24.8,
+   "pids_stopped": 2,
+   "moved_to": "superseded_preguard/part1/rtmem/sq224/off/s1"
+  },
+  {
+   "job": "P1_threec_sq224_s1",
+   "out": "part1/threec/sq224/off/s1",
+   "was_running": true,
+   "wrapper_pid": 778374,
+   "last_epoch_seen": null,
+   "gpu_hours_lost": 0.0,
+   "pids_stopped": 2,
+   "moved_to": "superseded_preguard/part1/threec/sq224/off/s1"
+  },
+  {
+   "job": "P1_clustercontrast_sq224_s2",
+   "out": "part1/clustercontrast/sq224/off/s2",
+   "was_running": true,
+   "wrapper_pid": 318145,
+   "last_epoch_seen": 0,
+   "gpu_hours_lost": 0.4,
+   "pids_stopped": 2,
+   "moved_to": "superseded_preguard/part1/clustercontrast/sq224/off/s2"
+  },
+  {
+   "job": "P1_rtmem_sq224_s2",
+   "out": "part1/rtmem/sq224/off/s2",
+   "was_running": true,
+   "wrapper_pid": 3523024,
+   "last_epoch_seen": 0,
+   "gpu_hours_lost": 0.3,
+   "pids_stopped": 2,
+   "moved_to": "superseded_preguard/part1/rtmem/sq224/off/s2"
+  },
+  {
+   "job": "P1_threec_sq224_s2",
+   "out": "part1/threec/sq224/off/s2",
+   "was_running": true,
+   "wrapper_pid": 783823,
+   "last_epoch_seen": null,
+   "gpu_hours_lost": 0.0,
+   "pids_stopped": 1,
+   "moved_to": "superseded_preguard/part1/threec/sq224/off/s2"
+  },
+  {
+   "job": "P1_clustercontrast_sq224_s3",
+   "out": "part1/clustercontrast/sq224/off/s3",
+   "was_running": true,
+   "wrapper_pid": 1315509,
+   "last_epoch_seen": 0,
+   "gpu_hours_lost": 0.3,
+   "pids_stopped": 2,
+   "moved_to": "superseded_preguard/part1/clustercontrast/sq224/off/s3"
+  },
+  {
+   "job": "P1_rtmem_sq224_s3",
+   "out": "part1/rtmem/sq224/off/s3",
+   "was_running": true,
+   "wrapper_pid": 1142584,
+   "last_epoch_seen": 0,
+   "gpu_hours_lost": 0.6,
+   "pids_stopped": 2,
+   "moved_to": "superseded_preguard/part1/rtmem/sq224/off/s3"
+  },
+  {
+   "job": "P1_threec_sq224_s3",
+   "out": "part1/threec/sq224/off/s3",
+   "was_running": true,
+   "wrapper_pid": 888677,
+   "last_epoch_seen": 11,
+   "gpu_hours_lost": 10.2,
+   "pids_stopped": 2,
+   "moved_to": "superseded_preguard/part1/threec/sq224/off/s3"
+  },
+  {
+   "job": "P1_clustercontrast_256x128_s0",
+   "out": "part1/clustercontrast/256x128/off/s0",
+   "was_running": true,
+   "wrapper_pid": 2139394,
+   "last_epoch_seen": 0,
+   "gpu_hours_lost": 0.7,
+   "pids_stopped": 2,
+   "moved_to": "superseded_preguard/part1/clustercontrast/256x128/off/s0"
+  },
+  {
+   "job": "P1_rtmem_256x128_s0",
+   "out": "part1/rtmem/256x128/off/s0",
+   "was_running": true,
+   "wrapper_pid": 461391,
+   "last_epoch_seen": 20,
+   "gpu_hours_lost": 22.4,
+   "pids_stopped": 2,
+   "moved_to": "superseded_preguard/part1/rtmem/256x128/off/s0"
+  },
+  {
+   "job": "P1_threec_256x128_s0",
+   "out": "part1/threec/256x128/off/s0",
+   "was_running": true,
+   "wrapper_pid": 2845916,
+   "last_epoch_seen": null,
+   "gpu_hours_lost": 0.0,
+   "pids_stopped": 2,
+   "moved_to": "superseded_preguard/part1/threec/256x128/off/s0"
+  },
+  {
+   "job": "P1_clustercontrast_256x128_s1",
+   "out": "part1/clustercontrast/256x128/off/s1",
+   "was_running": true,
+   "wrapper_pid": 3376878,
+   "last_epoch_seen": null,
+   "gpu_hours_lost": 0.0,
+   "pids_stopped": 2,
+   "moved_to": "superseded_preguard/part1/clustercontrast/256x128/off/s1"
+  },
+  {
+   "job": "P1_rtmem_256x128_s1",
+   "out": "part1/rtmem/256x128/off/s1",
+   "was_running": true,
+   "wrapper_pid": 1954686,
+   "last_epoch_seen": 20,
+   "gpu_hours_lost": 22.4,
+   "pids_stopped": 2,
+   "moved_to": "superseded_preguard/part1/rtmem/256x128/off/s1"
+  },
+  {
+   "job": "P1_threec_256x128_s1",
+   "out": "part1/threec/256x128/off/s1",
+   "was_running": true,
+   "wrapper_pid": 2978708,
+   "last_epoch_seen": null,
+   "gpu_hours_lost": 0.0,
+   "pids_stopped": 2,
+   "moved_to": "superseded_preguard/part1/threec/256x128/off/s1"
+  },
+  {
+   "job": "P1_rtmem_256x128_s2",
+   "out": "part1/rtmem/256x128/off/s2",
+   "was_running": true,
+   "wrapper_pid": 2189689,
+   "last_epoch_seen": 0,
+   "gpu_hours_lost": 0.8,
+   "pids_stopped": 2,
+   "moved_to": "superseded_preguard/part1/rtmem/256x128/off/s2"
+  },
+  {
+   "job": "P1_rtmem_256x128_s3",
+   "out": "part1/rtmem/256x128/off/s3",
+   "was_running": true,
+   "wrapper_pid": 3626955,
+   "last_epoch_seen": null,
+   "gpu_hours_lost": 0.0,
+   "pids_stopped": 2,
+   "moved_to": "superseded_preguard/part1/rtmem/256x128/off/s3"
+  }
+ ]
+}

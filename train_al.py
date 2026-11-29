@@ -7,6 +7,7 @@ import numpy as np
 import sys
 import collections
 import json
+import hashlib
 import time
 from datetime import timedelta
 
@@ -59,6 +60,8 @@ from infra import merge_fuse as _mfuse  # E1: --merge-queries fuse_u|fuse_sel, -
 from infra import merge_oracle as _merge  # D2.1: --merge-queries / --consam-cycle0-cut / --human-pair-cap (default off)
 from infra import resume as _resume
 from infra import state_saver as _save
+from infra import merge_dump as _dump  # [dump-merge-state] Phase K-R, default off
+from ours import hooks as _ours  # [ms0] Phase MS0: --merge-no-dino / --msi-dump-rounds, default off
 
 from wildlife_tools.features import DeepFeatures
 
@@ -80,6 +83,11 @@ def get_data(name, data_dir, subset="combined", split_seed=0, partition_seed=102
     return dataset
 
 
+# [train-input] Phase R: Resize kwargs of the train and cluster-feature transforms. Default = the original bicubic (PIL BICUBIC = 3);
+# --train-input sq224 switches to torchvision's default, i.e. exactly the interpolation of the evaluation transform (dataset.test_transform: T.Resize(size=(224, 224)))
+_RESIZE_KW = {"interpolation": 3}
+
+
 def get_train_loader(
     args,
     dataset,
@@ -95,7 +103,7 @@ def get_train_loader(
     normalizer = T.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
     train_transformer = T.Compose(
         [
-            T.Resize((height, width), interpolation=3),
+            T.Resize((height, width), **_RESIZE_KW),
             T.RandomHorizontalFlip(p=0.5),
             T.Pad(10),
             T.RandomCrop((height, width)),
@@ -134,7 +142,7 @@ def get_test_loader(dataset, height, width, batch_size, workers, testset=None):
     normalizer = T.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
 
     test_transformer = T.Compose(
-        [T.Resize((height, width), interpolation=3), T.ToTensor(), normalizer]
+        [T.Resize((height, width), **_RESIZE_KW), T.ToTensor(), normalizer]
     )
 
     if testset is None:
@@ -218,6 +226,9 @@ def main():
         parser.error("--stop-after-epoch must satisfy 0 <= N < --epochs")
 
     _merge.check_args(args, parser)  # [merge-oracle] no-op unless one of its flags is given
+    if args.train_input == "sq224":  # [train-input] Phase R (default off): the train and cluster-feature transforms at 224x224 with the evaluation's interpolation
+        args.height, args.width = 224, 224
+        _RESIZE_KW.clear()
     if args.seed is not None:
         random.seed(args.seed)
         np.random.seed(args.seed)
@@ -248,6 +259,8 @@ def main_worker(args):
     print("==========\nArgs:{}\n==========".format(args))
     _det.enable(args)  # no-op unless --deterministic / --stage-log
     _save.enable(args)  # no-op unless --save-state
+    _ours.enable(args)  # [ms0] no-op unless --merge-no-dino / --msi-dump-rounds (must precede _dump.enable)
+    _dump.enable(args)  # no-op unless --dump-merge-state
     _det.stage("start")
     # [canon-pairs] process-wide switch, so the samplers' internal calls see it too
     _cc_module.CANONICAL_PAIRS = bool(args.canonical_pairs)
@@ -265,12 +278,16 @@ def main_worker(args):
     dataset = get_data(
         args.dataset, args.data_dir, args.subset, args.split_seed, args.partition_seed
     )
+    if args.train_input == "sq224":
+        print("[train-input] sq224: train and cluster-feature Resize =", T.Resize((args.height, args.width), **_RESIZE_KW),
+              "| evaluation (dataset.test_transform) =", dataset.test_transform, flush=True)
     test_loader = get_test_loader(
         dataset, args.height, args.width, args.batch_size, args.workers
     )
     _det.stage("dataset_loaded")
 
     print(dataset.train[:20])
+    _ours.setting_guard(args, dataset)  # [ms0] no-op unless --merge-no-dino: L0 pool only
 
     # Active Learning
     if args.sampler == "random":
@@ -376,7 +393,7 @@ def main_worker(args):
         del cluster_loader, features
         _pair_ds = dataset_of_train_index(dataset) if _merge.any_flag(args) else None  # [merge-oracle]
         _dino, _dino_info = None, {}
-        if args.merge_queries in ("dino20", "fuse_u", "fuse_sel"):  # [merge-oracle] D3: frozen DINOv2 pool features, rows checked against the training pool order
+        if args.merge_queries in ("dino20", "fuse_u", "fuse_sel") and not args.merge_no_dino:  # [merge-oracle] D3: frozen DINOv2 pool features, rows checked against the training pool order
             _dino, _dino_info = _merge.load_dino(args.merge_dino_cache, [f for f, _, _ in sorted(dataset.train)])
             print("[dino-cache]", json.dumps(_dino_info), flush=True)
         _species = None
@@ -415,9 +432,13 @@ def main_worker(args):
         start_epoch, best_mAP, indep_thres, ml_pairs, cl_pairs = _resume.maybe_load(
             args, model, memory, optimizer, lr_scheduler, sampler
         )
+        if args.merge_epochs and sampler is not None and start_epoch > 0:  # [merge-budget] merge rounds between AL cycles need the sampler's own lists (maybe_load returns copies)
+            ml_pairs, cl_pairs = sampler.ml_pairs, sampler.cl_pairs
 
+        _mlcl_before, _cap_log = (len(ml_pairs), len(cl_pairs)), None  # [merge-budget] defined before the first AL cycle of this process (a resumed run may meet a merge round between cycles first); reassigned at every AL cycle
         for epoch in range(start_epoch, args.epochs):
             _save.set_epoch(epoch)
+            _dump.begin_epoch(epoch)  # no-op unless --dump-merge-state
             if args.dataset == "wildlife":
                 model.train()
 
@@ -500,6 +521,8 @@ def main_worker(args):
                 pseudo_labels = cluster.fit_predict(rerank_dist)
                 _ckpt(f"epoch{epoch}_labels", pseudo_labels)
                 _save.dbscan_raw(epoch, pseudo_labels)
+                if _dump.on():
+                    _dump.put("dbscan_raw", np.asarray(pseudo_labels).astype(np.int32))
                 pseudo_labels_tight = cluster_tight.fit_predict(rerank_dist)
                 pseudo_labels_loose = cluster_loose.fit_predict(rerank_dist)
                 _det.stage(f"epoch{epoch}_dbscan")
@@ -717,6 +740,8 @@ def main_worker(args):
                 # Impose ML and CL constraints on the final pseudo labels
                 _ckpt(f"epoch{epoch}_preNP3", np.array(constrained_pseudo_labels))
                 _save.labels_pre(epoch, np.array(constrained_pseudo_labels))
+                if _dump.on():
+                    _dump.put("pre_np3", np.array(constrained_pseudo_labels).astype(np.int32))
                 if sampler is not None:
                     # ml_pairs/cl_pairs only exist on the sampler path
                     _ckpt(
@@ -732,6 +757,8 @@ def main_worker(args):
                         cl_pairs=cl_pairs,
                     )
                     _ckpt(f"epoch{epoch}_postNP3", np.array(constrained_pseudo_labels))
+                    if _dump.on():
+                        _dump.put("post_np3_before", np.array(constrained_pseudo_labels).astype(np.int32))
                     for i, label in enumerate(constrained_pseudo_labels):
                         fname, _, cid = pseudo_labeled_dataset[i]
                         pseudo_labeled_dataset[i] = fname, label, cid
@@ -739,11 +766,20 @@ def main_worker(args):
                     # [merge-oracle] D2.1: extra merge questions after this cycle's ConSam answers and re-clustering; no-op unless --merge-queries
                     if _merge.active(args, epoch):
                         _units_before = len(np.unique(pseudo_labels.cpu().numpy()))
+                        if _dump.on():  # [dump-merge-state] state at the start of the merge step (copies only)
+                            _dump.rng("before")
+                            _dump.put("rerank_f32", rerank_dist.cpu().numpy() if hasattr(rerank_dist, "cpu") else np.asarray(rerank_dist))
+                            _dump.put("ml_before", _dump.pairs(ml_pairs)); _dump.put("cl_before", _dump.pairs(cl_pairs))
+                            _dump.put("bank_raw_sha256", np.array(hashlib.sha256(memory.features.detach().cpu().numpy().tobytes()).hexdigest()))
                         _mfeat = F.normalize(memory.features.detach().float(), dim=1).cpu().numpy()
                         _gt_ids = np.unique(np.array(gt_labels), return_inverse=True)[1]
                         _ds_ids = np.unique(np.array(_pair_ds), return_inverse=True)[1]
                         _t_merge = time.monotonic()
-                        if args.merge_queries in _mfuse.MODES:  # [merge-fuse] E1
+                        if args.merge_no_dino:  # [ms0] DINOv2-free round (ours/nod)
+                            _answers, _mstats = _ours.nod_cycle_step(
+                                args, epoch, pseudo_labels.cpu().numpy(), _mfeat, ml_pairs, cl_pairs, _gt_ids, _ds_ids, sorted(set(_pair_ds)), _species, rerank_dist, _mlcl_before,
+                            )
+                        elif args.merge_queries in _mfuse.MODES:  # [merge-fuse] E1
                             _answers, _mstats = _mfuse.cycle_step(
                                 args, epoch, pseudo_labels.cpu().numpy(), _mfeat, ml_pairs, cl_pairs, _gt_ids, _ds_ids, sorted(set(_pair_ds)), _species, rerank_dist, _dino, _mlcl_before,
                             )
@@ -769,7 +805,13 @@ def main_worker(args):
                         _mstats["by_dataset"] = {sorted(set(_pair_ds))[int(k)]: v for k, v in _mstats.pop("by_dataset_index").items()}
                         _mstats["epoch"] = int(epoch)
                         print("[merge-queries]", json.dumps(_mstats), flush=True)
-                        _merge.update_record(record, epoch, sampler, ml_pairs, cl_pairs, _mstats, _cap_log)
+                        if args.merge_epochs and not (epoch >= args.al_offset and (epoch - args.al_offset) % args.eval_step == 0):
+                            _merge.update_record_off_cycle(record, epoch, ml_pairs, cl_pairs, _mstats)  # [merge-budget] a merge round at an epoch without an AL cycle
+                        else:
+                            _merge.update_record(record, epoch, sampler, ml_pairs, cl_pairs, _mstats, _cap_log)
+                        if _dump.on():
+                            _dump.put("post_np3_after", pseudo_labels.cpu().numpy().astype(np.int32)); _dump.rng("after")
+                            _dump.finish(args, epoch, (int(epoch) - int(args.al_offset)) // int(args.eval_step), ml_pairs, cl_pairs)
 
                 # [oracle-merge] E1 upper bound (GT): merge units by majority identity; returns the inputs untouched unless --oracle-merge
                 pseudo_labels, pseudo_labeled_dataset = _oracle.apply(
@@ -1147,14 +1189,30 @@ if __name__ == "__main__":
         help="off | oracle20 | centroid20 | dino20 | fuse_u | fuse_sel: extra human questions about pairs of pseudo-label units at the AL cycles in --merge-cycles "
         "(infra/merge_oracle.py, infra/merge_fuse.py); oracle20 orders with GT (upper bound), the others only answer with GT",
     )
+    parser.add_argument("--train-input", type=str, default=None, choices=["sq224"],
+                        help="Phase R (default off = 256x128 bicubic, --height/--width): sq224 = train and cluster-feature images resized to 224x224 with the evaluation's interpolation (torchvision default), "
+                             "all other augmentation unchanged (idea-2 b10 'R50sq' used --input-size 224 224 = the same size with bicubic)")
+    parser.add_argument("--merge-round-shares", type=str, default=None, metavar="A,B,C,D",
+                        help="Phase R (default off): share of Q asked in each merge round (comma list of decimals/fractions summing to 1, one per merge round); Q = --consam-cycle0-cut; "
+                             "largest-remainder rounding, ties to the earlier round; 0.25,0.25,0.25,0.25 gives exactly Q//4 (+1 for the first Q%%4 rounds) = Phase W's Q30 list. Sets --merge-q-list (exclusive with it)")
     parser.add_argument("--merge-routing", type=str, default="off", help="off | yield: number of merge questions per cycle by yield (infra/merge_fuse.py; needs fuse_u|fuse_sel and --human-pair-cap)")
+    parser.add_argument("--merge-order", type=str, default="p", help="p | macro_norm (Phase CR-E; needs a fuse mode): from merge cycle 2 on, ask the candidate pair with the largest P*|comp(A)|*|comp(B)|/M_d next (infra/merge_fuse.py)")
+    parser.add_argument("--merge-lf", type=str, default=None, metavar="DIR", help="fuse modes (Phase V1; default off): 8th scorer feature log1p(RANSAC inliers) of the units' medoid image pair (LF0 matcher); DIR = image-pair cache (infra/lf_feature.py)")
     parser.add_argument("--merge-species-cache", type=str, default=_mfuse.SPECIES_DEFAULT, help="fuse modes: .npy of the species of every pool image, with a <file>.json sidecar")
+    parser.add_argument("--dump-merge-state", type=str, default=None, metavar="DIR", help="fuse modes: write one full dump (float32 bank, rerank matrix, DBSCAN/FINCH/pre-NP3/post-NP3 labels, ML/CL before and after, candidates and features, scorer P, questions, RNG) per merge cycle to DIR (infra/merge_dump.py)")
+    parser.add_argument("--merge-no-dino", action="store_true", default=False, help="[ms0] with --merge-queries fuse_u: DINOv2-free merge questions (bank-only candidates, 5 scorer features, bank-cosine warm-up; ours/nod), runtime guard, L0 setting guard")
+    parser.add_argument("--msi-dump-rounds", type=str, default=None, metavar="DIR", help="[ms0] exact K-R-format state dump before each merge round to DIR/s<seed>_ep<epoch>/ (ours/dump)")
     parser.add_argument("--merge-state-dir", type=str, default=None, help="fuse modes: where each merge cycle saves its pre-merge labels, memory bank (float16) and fitted models")
     parser.add_argument("--merge-dino-cache", type=str, default=_merge.DINO_CACHE_DEFAULT,
                         help="dino20: .npy of frozen DINOv2-large CLS features of the pool, with a <file>.json sidecar (tools/partner_d3/dino_cache.py)")
     parser.add_argument("--merge-q-per-cycle", type=int, default=1250, help="merge questions per merge cycle")
     parser.add_argument("--merge-cycles", type=str, default="1,2,3,4",
                         help="AL cycle indices (epoch = al_offset + k * eval_step) that get merge questions")
+    # [merge-budget] Phase W flags (all default None = off: the M_FU launch path is unchanged; need --merge-queries fuse_u|fuse_sel, order p, no routing, no LF)
+    parser.add_argument("--merge-epochs", type=str, default=None, help="comma list of epochs of the merge rounds (may lie between AL cycles); default None = the AL cycles of --merge-cycles")
+    parser.add_argument("--merge-q-list", type=str, default=None, help="comma list: merge questions of each round, in the order of the sorted merge epochs; default None = --merge-q-per-cycle each")
+    parser.add_argument("--merge-warmup", type=int, default=None, help="answers asked in R_DINO order before the first scorer fit (default None = 1250)")
+    parser.add_argument("--merge-refit", type=int, default=None, help="scorer refit every this many answers (default None = 250)")
     parser.add_argument("--consam-cycle0-cut", type=int, default=0,
                         help="drop the last K pairs ConSam produced in its first cycle, in its production order")
     parser.add_argument("--human-pair-cap", type=int, default=None,

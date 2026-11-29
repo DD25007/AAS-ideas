@@ -40,6 +40,19 @@ KEY_ARGS = ("dataset", "subset", "sampler", "seed", "split_seed", "partition_see
             "np3_per_cluster_skip")
 
 
+def _saved_args(args):
+    """the KEY_ARGS; --merge-order (CR-E) is recorded only when it is not the default `p`, so the resume files of every flag-off run keep exactly their old content"""
+    d = {k: getattr(args, k, None) for k in KEY_ARGS}
+    if getattr(args, "merge_order", "p") != "p":
+        d["merge_order"] = args.merge_order
+    if getattr(args, "merge_lf", None):                      # Phase V1: recorded only when the flag is on
+        d["merge_lf_on"] = True
+    for k in ("merge_epochs", "merge_q_list", "merge_warmup", "merge_refit", "train_input", "merge_round_shares"):   # Phase W / Phase R: recorded only when given (the resume files of every other run keep their old content)
+        if getattr(args, k, None) not in (None, ""):
+            d[k] = getattr(args, k)
+    return d
+
+
 def save_epochs(args):
     spec = getattr(args, "resume_save_epochs", None) or ""
     return {int(x) for x in str(spec).split(",") if x.strip() != ""}
@@ -54,7 +67,7 @@ def save(args, epoch, model, memory, optimizer, lr_scheduler, sampler, best_mAP,
     state = {
         "format": "aas-ideas/resume/v1",
         "epoch": int(epoch),
-        "args": {k: getattr(args, k, None) for k in KEY_ARGS},
+        "args": _saved_args(args),
         "model": model.state_dict(),
         "optimizer": optimizer.state_dict(),
         "lr_scheduler": lr_scheduler.state_dict(),
@@ -89,8 +102,23 @@ def maybe_load(args, model, memory, optimizer, lr_scheduler, sampler):
     state = torch.load(path, map_location="cpu", weights_only=False)
     if state.get("format") != "aas-ideas/resume/v1":
         raise RuntimeError(f"{path}: not a resume file written by infra/resume.py")
+    # --merge-dino-cache (Phase V2a): the second view may differ from the one the file was written with only while no merge cycle has run (the file's epoch is before the first merge epoch,
+    # al_offset + eval_step): nothing in such a file depends on it.  Every later file must match.
+    pre_merge = int(state["epoch"]) < int(args.al_offset) + int(args.eval_step)
     mismatch = {k: (v, getattr(args, k, None)) for k, v in state["args"].items()
-                if getattr(args, k, None) != v}
+                if k != "merge_lf_on" and getattr(args, k, None) != v and not (k == "merge_dino_cache" and pre_merge)}
+    # --merge-lf (Phase V1): a file without the key was written with the flag off.  Off -> on is allowed while no merge cycle >= 2 has run; on -> off never
+    saved_lf = bool(state["args"].get("merge_lf_on", False)); want_lf = bool(getattr(args, "merge_lf", None))
+    if saved_lf and not want_lf:
+        mismatch["merge_lf"] = (True, False)
+    elif want_lf and not saved_lf and int(state["epoch"]) >= int(args.al_offset) + 2 * int(args.eval_step):
+        mismatch["merge_lf"] = (False, True)
+    # --merge-order (CR-E): a file without the key was written with `p`.  Switching `p` -> macro_norm is allowed only while no merge cycle >= 2 has run (the order acts from cycle 2 on)
+    saved_order = state["args"].get("merge_order", "p"); want_order = getattr(args, "merge_order", "p")
+    if saved_order != want_order and "merge_order" in state["args"]:
+        mismatch["merge_order"] = (saved_order, want_order)
+    elif saved_order != want_order and int(state["epoch"]) >= int(args.al_offset) + 2 * int(args.eval_step):
+        mismatch["merge_order"] = (saved_order, want_order)
     if mismatch:
         raise RuntimeError(f"--resume refused: these arguments differ from the saved run: {mismatch}")
 

@@ -1,0 +1,35 @@
+python 3.10.22 /home/dd25007/miniconda3/envs/hitl_b200/bin/python
+torch 2.7.0+cu128  [/home/dd25007/miniconda3/envs/hitl_b200/lib/python3.10/site-packages/torch]
+torchvision 0.22.0+cu128  [/home/dd25007/miniconda3/envs/hitl_b200/lib/python3.10/site-packages/torchvision]
+torchaudio NOT IMPORTABLE (ModuleNotFoundError: No module named 'torchaudio')
+torch.version.cuda 12.8
+cudnn version 90701
+get_arch_list (public; empty with no visible GPU) []
+compiled arch flags torch._C._cuda_getArchFlags() sm_75 sm_80 sm_86 sm_90 sm_100 sm_120 compute_120
+matmul.allow_tf32 (default) False
+cudnn.allow_tf32 (default) True
+torch _GLIBCXX_USE_CXX11_ABI True
+CUDA initialised by this script: False
+numpy 2.2.5  [/home/dd25007/miniconda3/envs/hitl_b200/lib/python3.10/site-packages/numpy]
+scipy 1.13.1  [/home/dd25007/miniconda3/envs/hitl_b200/lib/python3.10/site-packages/scipy]
+scikit-learn 1.5.2  [/home/dd25007/miniconda3/envs/hitl_b200/lib/python3.10/site-packages/sklearn]
+faiss 1.14.1  [/home/dd25007/miniconda3/envs/hitl_b200/lib/python3.10/site-packages/faiss]
+faiss has StandardGpuResources (GPU build) True
+faiss compile options OPTIMIZE AVX2 GPU 
+cupy NOT IMPORTABLE (ModuleNotFoundError: No module named 'cupy')
+triton 3.3.0  [/home/dd25007/miniconda3/envs/hitl_b200/lib/python3.10/site-packages/triton]
+timm 1.0.28  [/home/dd25007/miniconda3/envs/hitl_b200/lib/python3.10/site-packages/timm]
+opencv (cv2) 4.11.0  [/home/dd25007/miniconda3/envs/hitl_b200/lib/python3.10/site-packages/cv2]
+Pillow 12.3.0  [/home/dd25007/miniconda3/envs/hitl_b200/lib/python3.10/site-packages/PIL]
+pandas 2.3.3  [/home/dd25007/miniconda3/envs/hitl_b200/lib/python3.10/site-packages/pandas]
+joblib 1.5.2  [/home/dd25007/miniconda3/envs/hitl_b200/lib/python3.10/site-packages/joblib]
+threadpoolctl 3.6.0  [/home/dd25007/miniconda3/envs/hitl_b200/lib/python3.10/site-packages]
+transformers 5.16.1  [/home/dd25007/miniconda3/envs/hitl_b200/lib/python3.10/site-packages/transformers]
+wildlife-tools ?  [/home/dd25007/miniconda3/envs/hitl_b200/lib/python3.10/site-packages/wildlife_tools]
+wildlife-datasets ?  [/home/dd25007/miniconda3/envs/hitl_b200/lib/python3.10/site-packages/wildlife_datasets]
+Cython NOT IMPORTABLE (ModuleNotFoundError: No module named 'Cython')
+daal4py NOT IMPORTABLE (ModuleNotFoundError: No module named 'daal4py')
+sklearnex NOT IMPORTABLE (ModuleNotFoundError: No module named 'sklearnex')
+h5py 3.16.0  [/home/dd25007/miniconda3/envs/hitl_b200/lib/python3.10/site-packages/h5py]
+metric-learn 0.7.0  [/home/dd25007/miniconda3/envs/hitl_b200/lib/python3.10/site-packages/metric_learn]
+active_semi_clustering ?  [/home/dd25007/miniconda3/envs/hitl_b200/lib/python3.10/site-packages/active_semi_clustering]

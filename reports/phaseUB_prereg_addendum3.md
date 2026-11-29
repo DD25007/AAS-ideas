@@ -1,0 +1,7 @@
+# Phase UB, prereg addendum 3 (operational, 22 Nov 2026; owner instruction during the run)
+
+Changes one operational rule of the prereg ("After a launch, wait 1,500 s before considering that card again"). No arm, seed, gate, decision rule or statistic changes.
+
+1. **The 1,500 s wait after a launch is removed.** Owner: "don't wait for 25 mins to allot the 2nd and 3rd job ... you know the max peak for each job, allot those 3 jobs at once after calculating the required vs available".
+2. **Replaced by a VRAM reservation** (`tools/partner_ub/gpu_rule.py`: `mark_launch`, `reserved`). A launched job reserves its peak (the measured peak in `gates/peaks.json`, else the planning peak) on its card for `RESERVE_WINDOW` = 1,500 s: reserved = max(0, peak - what the job's process tree uses now, from `nvidia-smi --query-compute-apps`). A new job launches on a card only if nvidia-smi free - reserved - new peak >= 2 GiB, fewer than 3 jobs are on the card, and no OOM happened there in the last 5 min. The wrapper applies the same check before every GPU process (its own reservation excluded) and refreshes its reservation when it starts one.
+3. **Scheduler:** polls every 15 s (was 60 s); wrapper gate wait 30 s (was 120 s). Order unchanged: `prio`, then the larger peak first; a job that does not fit is skipped, so when a card has room for a heavy job it gets the heavy job first and only otherwise a lighter one gets its chance (owner, same day).

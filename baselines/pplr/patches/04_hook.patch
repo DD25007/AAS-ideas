@@ -1,0 +1,31 @@
+--- a/examples/train_pplr.py
++++ b/examples/train_pplr.py
+@@ -85,9 +85,10 @@
+     return test_loader
+ 
+ 
+-def compute_pseudo_labels(features, cluster, k1):
++def compute_pseudo_labels(features, cluster, k1, hook=None, args=None, epoch=0):
+     mat_dist = compute_jaccard_distance(features, k1=k1, k2=6)
+     ids = cluster.fit_predict(mat_dist)
++    ids = UB.apply_hook(hook, args, epoch, features, ids, mat_dist)  # Phase UB: the AL hook (off = unchanged labels)
+     num_ids = len(set(ids)) - (1 if -1 in ids else 0)
+ 
+     labels = []
+@@ -182,7 +183,7 @@
+             cluster = DBSCAN(eps=args.eps, min_samples=4, metric='precomputed', n_jobs=8)
+ 
+         # assign pseudo-labels
+-        pseudo_labels, num_class = compute_pseudo_labels(features_g, cluster, args.k1)
++        pseudo_labels, num_class = compute_pseudo_labels(features_g, cluster, args.k1, hook, args, epoch)
+ 
+         # Compute the cross-agreement
+         score = compute_cross_agreement(features_g, features_p, k=args.k)
+@@ -241,6 +242,7 @@
+     # Phase UB: the final-epoch model is the result (no best-on-test selection)
+     torch.save({'state_dict': model.state_dict(), 'epoch': args.epochs}, osp.join(args.logs_dir, 'checkpoint_final.pth.tar'))
+     np.save(osp.join(args.logs_dir, 'scores.npy'), score_log.numpy())
++    UB.finish_hook(hook, args)  # Phase UB: the hook closes its record
+ 
+ 
+ if __name__ == '__main__':

@@ -1,0 +1,2 @@
+741db0accda5b55454bfd85678faf1a0d31b194e297128ca70718439cdd03de0  reports/phaseW_prereg.md
+c88163bfffa575a24bd678e33a76f0185de6f5c3532816c76d39b31f11262d1e  reports/phaseW_cost_table.md

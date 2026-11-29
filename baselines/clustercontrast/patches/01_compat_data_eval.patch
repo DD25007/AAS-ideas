@@ -1,0 +1,72 @@
+--- a/examples/cluster_contrast_train_usl.py
++++ b/examples/cluster_contrast_train_usl.py
+@@ -27,6 +27,7 @@
+ from clustercontrast.utils.data.preprocessor import Preprocessor
+ from clustercontrast.utils.logging import Logger
+ from clustercontrast.utils.serialization import load_checkpoint, save_checkpoint
++import ub_common as UB  # Phase UB
+ from clustercontrast.utils.faiss_rerank import compute_jaccard_distance
+ from clustercontrast.utils.data.sampler import RandomMultipleGallerySampler, RandomMultipleGallerySamplerNoCam
+ 
+@@ -34,9 +35,8 @@
+ 
+ 
+ def get_data(name, data_dir):
+-    root = osp.join(data_dir, name)
+-    dataset = datasets.create(name, root)
+-    return dataset
++    # Phase UB: WildlifeReID-10k through our repo's own split code (pool = train, camera id 0 for every image)
++    return UB.wr10k()
+ 
+ 
+ def get_train_loader(args, dataset, height, width, batch_size, workers,
+@@ -127,13 +127,10 @@
+     iters = args.iters if (args.iters > 0) else None
+     print("==> Load unlabeled dataset")
+     dataset = get_data(args.dataset, args.data_dir)
+-    test_loader = get_test_loader(dataset, args.height, args.width, args.batch_size, args.workers)
++    # Phase UB: no in-training evaluation (tools/partner_ub/eval_external.py evaluates the final checkpoint)
+ 
+     # Create model
+     model = create_model(args)
+-
+-    # Evaluator
+-    evaluator = Evaluator(model)
+ 
+     # Optimizer
+     params = [{"params": [value]} for _, value in model.named_parameters() if value.requires_grad]
+@@ -208,25 +205,10 @@
+         trainer.train(epoch, train_loader, optimizer,
+                       print_freq=args.print_freq, train_iters=len(train_loader))
+ 
+-        if (epoch + 1) % args.eval_step == 0 or (epoch == args.epochs - 1):
+-            mAP = evaluator.evaluate(test_loader, dataset.query, dataset.gallery, cmc_flag=False)
+-            is_best = (mAP > best_mAP)
+-            best_mAP = max(mAP, best_mAP)
+-            save_checkpoint({
+-                'state_dict': model.state_dict(),
+-                'epoch': epoch + 1,
+-                'best_mAP': best_mAP,
+-            }, is_best, fpath=osp.join(args.logs_dir, 'checkpoint.pth.tar'))
+-
+-            print('\n * Finished epoch {:3d}  model mAP: {:5.1%}  best: {:5.1%}{}\n'.
+-                  format(epoch, mAP, best_mAP, ' *' if is_best else ''))
+-
+         lr_scheduler.step()
+ 
+-    print('==> Test with the best model:')
+-    checkpoint = load_checkpoint(osp.join(args.logs_dir, 'model_best.pth.tar'))
+-    model.load_state_dict(checkpoint['state_dict'])
+-    evaluator.evaluate(test_loader, dataset.query, dataset.gallery, cmc_flag=True)
++    # Phase UB: the final-epoch model is the result (no best-on-test selection)
++    torch.save({'state_dict': model.state_dict(), 'epoch': args.epochs}, osp.join(args.logs_dir, 'checkpoint_final.pth.tar'))
+ 
+     end_time = time.monotonic()
+     print('Total running time: ', timedelta(seconds=end_time - start_time))
+@@ -285,5 +267,6 @@
+     parser.add_argument('--pooling-type', type=str, default='gem')
+     parser.add_argument('--use-hard', action="store_true")
+     parser.add_argument('--no-cam',  action="store_true")
++    UB.add_args(parser)
+ 
+     main()

@@ -1,0 +1,10 @@
+name: PPLR
+paper: Part-based Pseudo Label Refinement for Unsupervised Person Re-identification, CVPR 2022 (arXiv 2203.14675; as named in the README)
+url: https://github.com/yoonkicho/PPLR
+commit: 5337193c4a2c7d0870c558a37d28634744d5b6e5
+commit date: 2024-02-14T02:15:56+09:00
+licence: MIT (LICENSE: Copyright (c) 2022 Yoonki Cho)
+fetched: 2026-11-21 (git clone, default branch HEAD)
+git dir of the clone (moved out of the tree so the outer repository can vendor the files): /bhallukah/dd25007/phaseUB/upstream_gitdirs/pplr.git
+check: git --git-dir=/bhallukah/dd25007/phaseUB/upstream_gitdirs/pplr.git --work-tree=baselines/pplr/upstream status --short   (must print nothing)
+large files not committed to this repository (see .gitignore): *.pth / *.pth.tar under upstream/ (present in the working tree, covered by the tree manifest sha256)

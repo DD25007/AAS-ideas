@@ -1,0 +1,326 @@
+{
+ "E_s0": {
+  "arm": "E",
+  "seed": 0,
+  "N": 67358,
+  "Q": 5000,
+  "Q_over_N": 0.07423023248908815,
+  "q_rounds": [
+   1250,
+   1250,
+   1250,
+   1250
+  ],
+  "merge_epochs": [
+   0,
+   5,
+   10,
+   15
+  ],
+  "warmup": 1250,
+  "refit": 250,
+  "cut": 5000,
+  "cap": 67358,
+  "cycle0_consam_draw": 42282,
+  "cycle0_pairs_kept": 37282,
+  "cap_binds_at_cycle0": false,
+  "flags": "--merge-cycles 1,2,3,4 --merge-q-per-cycle 1250 --merge-epochs 0,5,10,15 --consam-cycle0-cut 5000 --human-pair-cap 67358"
+ },
+ "E_s1": {
+  "arm": "E",
+  "seed": 1,
+  "N": 68413,
+  "Q": 5000,
+  "Q_over_N": 0.07308552468098169,
+  "q_rounds": [
+   1250,
+   1250,
+   1250,
+   1250
+  ],
+  "merge_epochs": [
+   0,
+   5,
+   10,
+   15
+  ],
+  "warmup": 1250,
+  "refit": 250,
+  "cut": 5000,
+  "cap": 68413,
+  "cycle0_consam_draw": 42282,
+  "cycle0_pairs_kept": 37282,
+  "cap_binds_at_cycle0": false,
+  "flags": "--merge-cycles 1,2,3,4 --merge-q-per-cycle 1250 --merge-epochs 0,5,10,15 --consam-cycle0-cut 5000 --human-pair-cap 68413"
+ },
+ "E_s2": {
+  "arm": "E",
+  "seed": 2,
+  "N": 66129,
+  "Q": 5000,
+  "Q_over_N": 0.07560979298038682,
+  "q_rounds": [
+   1250,
+   1250,
+   1250,
+   1250
+  ],
+  "merge_epochs": [
+   0,
+   5,
+   10,
+   15
+  ],
+  "warmup": 1250,
+  "refit": 250,
+  "cut": 5000,
+  "cap": 66129,
+  "cycle0_consam_draw": 42282,
+  "cycle0_pairs_kept": 37282,
+  "cap_binds_at_cycle0": false,
+  "flags": "--merge-cycles 1,2,3,4 --merge-q-per-cycle 1250 --merge-epochs 0,5,10,15 --consam-cycle0-cut 5000 --human-pair-cap 66129"
+ },
+ "E_s3": {
+  "arm": "E",
+  "seed": 3,
+  "N": 67358,
+  "Q": 5000,
+  "Q_over_N": 0.07423023248908815,
+  "q_rounds": [
+   1250,
+   1250,
+   1250,
+   1250
+  ],
+  "merge_epochs": [
+   0,
+   5,
+   10,
+   15
+  ],
+  "warmup": 1250,
+  "refit": 250,
+  "cut": 5000,
+  "cap": 67358,
+  "cycle0_consam_draw": 42282,
+  "cycle0_pairs_kept": 37282,
+  "cap_binds_at_cycle0": false,
+  "flags": "--merge-cycles 1,2,3,4 --merge-q-per-cycle 1250 --merge-epochs 0,5,10,15 --consam-cycle0-cut 5000 --human-pair-cap 67358"
+ },
+ "Q15_s0": {
+  "arm": "Q15",
+  "seed": 0,
+  "N": 67358,
+  "Q": 10104,
+  "Q_over_N": 0.15000445381394933,
+  "q_rounds": [
+   2526,
+   2526,
+   2526,
+   2526
+  ],
+  "merge_epochs": [
+   10,
+   20,
+   30,
+   40
+  ],
+  "warmup": 2526,
+  "refit": 505,
+  "cut": 10104,
+  "cap": 67358,
+  "cycle0_consam_draw": 42282,
+  "cycle0_pairs_kept": 32178,
+  "cap_binds_at_cycle0": false,
+  "flags": "--merge-cycles 1,2,3,4 --merge-q-per-cycle 1250 --merge-q-list 2526,2526,2526,2526 --merge-warmup 2526 --merge-refit 505 --consam-cycle0-cut 10104 --human-pair-cap 67358"
+ },
+ "Q15_s1": {
+  "arm": "Q15",
+  "seed": 1,
+  "N": 68413,
+  "Q": 10262,
+  "Q_over_N": 0.15000073085524682,
+  "q_rounds": [
+   2566,
+   2566,
+   2565,
+   2565
+  ],
+  "merge_epochs": [
+   10,
+   20,
+   30,
+   40
+  ],
+  "warmup": 2566,
+  "refit": 513,
+  "cut": 10262,
+  "cap": 68413,
+  "cycle0_consam_draw": 42282,
+  "cycle0_pairs_kept": 32020,
+  "cap_binds_at_cycle0": false,
+  "flags": "--merge-cycles 1,2,3,4 --merge-q-per-cycle 1250 --merge-q-list 2566,2566,2565,2565 --merge-warmup 2566 --merge-refit 513 --consam-cycle0-cut 10262 --human-pair-cap 68413"
+ },
+ "Q15_s2": {
+  "arm": "Q15",
+  "seed": 2,
+  "N": 66129,
+  "Q": 9919,
+  "Q_over_N": 0.14999470731449138,
+  "q_rounds": [
+   2480,
+   2480,
+   2480,
+   2479
+  ],
+  "merge_epochs": [
+   10,
+   20,
+   30,
+   40
+  ],
+  "warmup": 2480,
+  "refit": 496,
+  "cut": 9919,
+  "cap": 66129,
+  "cycle0_consam_draw": 42282,
+  "cycle0_pairs_kept": 32363,
+  "cap_binds_at_cycle0": false,
+  "flags": "--merge-cycles 1,2,3,4 --merge-q-per-cycle 1250 --merge-q-list 2480,2480,2480,2479 --merge-warmup 2480 --merge-refit 496 --consam-cycle0-cut 9919 --human-pair-cap 66129"
+ },
+ "Q15_s3": {
+  "arm": "Q15",
+  "seed": 3,
+  "N": 67358,
+  "Q": 10104,
+  "Q_over_N": 0.15000445381394933,
+  "q_rounds": [
+   2526,
+   2526,
+   2526,
+   2526
+  ],
+  "merge_epochs": [
+   10,
+   20,
+   30,
+   40
+  ],
+  "warmup": 2526,
+  "refit": 505,
+  "cut": 10104,
+  "cap": 67358,
+  "cycle0_consam_draw": 42282,
+  "cycle0_pairs_kept": 32178,
+  "cap_binds_at_cycle0": false,
+  "flags": "--merge-cycles 1,2,3,4 --merge-q-per-cycle 1250 --merge-q-list 2526,2526,2526,2526 --merge-warmup 2526 --merge-refit 505 --consam-cycle0-cut 10104 --human-pair-cap 67358"
+ },
+ "Q30_s0": {
+  "arm": "Q30",
+  "seed": 0,
+  "N": 67358,
+  "Q": 20207,
+  "Q_over_N": 0.29999406158140085,
+  "q_rounds": [
+   5052,
+   5052,
+   5052,
+   5051
+  ],
+  "merge_epochs": [
+   10,
+   20,
+   30,
+   40
+  ],
+  "warmup": 5052,
+  "refit": 1010,
+  "cut": 20207,
+  "cap": 67358,
+  "cycle0_consam_draw": 42282,
+  "cycle0_pairs_kept": 22075,
+  "cap_binds_at_cycle0": false,
+  "flags": "--merge-cycles 1,2,3,4 --merge-q-per-cycle 1250 --merge-q-list 5052,5052,5052,5051 --merge-warmup 5052 --merge-refit 1010 --consam-cycle0-cut 20207 --human-pair-cap 67358"
+ },
+ "Q30_s1": {
+  "arm": "Q30",
+  "seed": 1,
+  "N": 68413,
+  "Q": 20524,
+  "Q_over_N": 0.30000146171049363,
+  "q_rounds": [
+   5131,
+   5131,
+   5131,
+   5131
+  ],
+  "merge_epochs": [
+   10,
+   20,
+   30,
+   40
+  ],
+  "warmup": 5131,
+  "refit": 1026,
+  "cut": 20524,
+  "cap": 68413,
+  "cycle0_consam_draw": 42282,
+  "cycle0_pairs_kept": 21758,
+  "cap_binds_at_cycle0": false,
+  "flags": "--merge-cycles 1,2,3,4 --merge-q-per-cycle 1250 --merge-q-list 5131,5131,5131,5131 --merge-warmup 5131 --merge-refit 1026 --consam-cycle0-cut 20524 --human-pair-cap 68413"
+ },
+ "Q30_s2": {
+  "arm": "Q30",
+  "seed": 2,
+  "N": 66129,
+  "Q": 19839,
+  "Q_over_N": 0.3000045365875788,
+  "q_rounds": [
+   4960,
+   4960,
+   4960,
+   4959
+  ],
+  "merge_epochs": [
+   10,
+   20,
+   30,
+   40
+  ],
+  "warmup": 4960,
+  "refit": 992,
+  "cut": 19839,
+  "cap": 66129,
+  "cycle0_consam_draw": 42282,
+  "cycle0_pairs_kept": 22443,
+  "cap_binds_at_cycle0": false,
+  "flags": "--merge-cycles 1,2,3,4 --merge-q-per-cycle 1250 --merge-q-list 4960,4960,4960,4959 --merge-warmup 4960 --merge-refit 992 --consam-cycle0-cut 19839 --human-pair-cap 66129"
+ },
+ "Q30_s3": {
+  "arm": "Q30",
+  "seed": 3,
+  "N": 67358,
+  "Q": 20207,
+  "Q_over_N": 0.29999406158140085,
+  "q_rounds": [
+   5052,
+   5052,
+   5052,
+   5051
+  ],
+  "merge_epochs": [
+   10,
+   20,
+   30,
+   40
+  ],
+  "warmup": 5052,
+  "refit": 1010,
+  "cut": 20207,
+  "cap": 67358,
+  "cycle0_consam_draw": 42282,
+  "cycle0_pairs_kept": 22075,
+  "cap_binds_at_cycle0": false,
+  "flags": "--merge-cycles 1,2,3,4 --merge-q-per-cycle 1250 --merge-q-list 5052,5052,5052,5051 --merge-warmup 5052 --merge-refit 1010 --consam-cycle0-cut 20207 --human-pair-cap 67358"
+ }
+}

@@ -1,0 +1,10 @@
+name: ClusterContrast
+paper: Cluster Contrast for Unsupervised Person Re-Identification (arXiv 2103.11568; as named in the repository README)
+url: https://github.com/alibaba/cluster-contrast-reid
+commit: 57b62e95eb3ade3da4a464c5eead69ca7d5f4e1d
+commit date: 2021-11-25T19:08:42+08:00
+licence: MIT (LICENSE: Copyright (c) 2021 Alibaba)
+fetched: 2026-11-21 (git clone, default branch HEAD)
+git dir of the clone (moved out of the tree so the outer repository can vendor the files): /bhallukah/dd25007/phaseUB/upstream_gitdirs/clustercontrast.git
+check: git --git-dir=/bhallukah/dd25007/phaseUB/upstream_gitdirs/clustercontrast.git --work-tree=baselines/clustercontrast/upstream status --short   (must print nothing)
+large files not committed to this repository (see .gitignore): *.pth / *.pth.tar under upstream/ (present in the working tree, covered by the tree manifest sha256)

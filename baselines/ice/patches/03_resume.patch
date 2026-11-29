@@ -1,0 +1,22 @@
+--- a/examples/unsupervised_train.py
++++ b/examples/unsupervised_train.py
+@@ -151,7 +151,10 @@
+     lr_scheduler = WarmupMultiStepLR(optimizer, args.milestones, gamma=1, warmup_factor=0.1,
+                                      warmup_iters=args.warmup_step)
+ 
+-    for epoch in range(args.epochs):
++    hook = UB.make_hook(args, args.epochs, args.eps, 30, 6)  # Phase UB
++    start_epoch, _ = UB.load_resume(args, args.epochs, dict(model_1=model_1, model_1_ema=model_1_ema, optimizer=optimizer, lr_scheduler=lr_scheduler), hook)
++
++    for epoch in range(start_epoch, args.epochs):
+ 
+         cluster_loader = get_test_loader(dataset_target, args.height, args.width, 256, args.workers, testset=dataset_target.train)
+         dict_f1, _ = extract_features(model_1_ema, cluster_loader, print_freq=50)
+@@ -224,6 +227,7 @@
+                       intra_id_labels=intra_id_labels, intra_id_features=intra_id_features, cams=cams, all_pseudo_label=labels)
+ 
+         lr_scheduler.step()
++        UB.save_resume(args, epoch, args.epochs, dict(model_1=model_1, model_1_ema=model_1_ema, optimizer=optimizer, lr_scheduler=lr_scheduler), hook)
+ 
+     # Phase UB: the final-epoch EMA model is the result (no best-on-test selection)
+     torch.save({'state_dict': model_1_ema.state_dict(), 'epoch': args.epochs}, osp.join(args.logs_dir, 'checkpoint_final.pth.tar'))

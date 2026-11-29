@@ -14,6 +14,9 @@ Every --interval s:
   full_extra (queue flag): the seeds of a base are pinned to ONE slice type.  When a whole B200 is free (and nobody is waiting for one) and no base is pinned to full with work
      left, one base NONE of whose seeds has started is moved to full (all its seeds), chosen so the projected makespan does not grow.  If that first job then only pends
      (somebody took the card first), it is cancelled and the base gets its old pin back; once a seed has run on full, the base stays there.
+  No self-blocking (29 Nov): all slice types share one node, and a pending job holds back later-submitted jobs whose time limit reaches past its planned start.  A partition
+     whose slice type is free is filled first; and whenever a job of ours could start now (new, or pending with a free slice), any OLDER pending job of ours whose slice type is
+     not free is cancelled (not counted as a re-submit) and submitted again behind it.
 State: <queue>.state.json; log: ~/dgx_setup/ub_dgx/submitter.log.  --dry-run: read-only, prints what it would submit now (and changes no state)."""
 import os, re, sys, json, time, argparse, subprocess
 
@@ -31,6 +34,7 @@ ACTIVE = {"PENDING", "RUNNING", "CONFIGURING", "COMPLETING", "REQUEUED", "RESIZI
 GAVE_UP = ("GAVE_UP", "EXIT0_NO_CKPT", "FINISHED_POST_FAILED")
 SPEC_KEYS = ("peak", "smoke", "no_post", "variant", "teacher_only", "stall_min", "test_cmd", "stop_after_epoch", "sample_s", "no_backup", "no_transfer", "one_attempt", "signal_s")
 RUN_ENV_KEYS = ("UB_MP_START", "UB_DETERMINISTIC", "UB_BALLAST_GB")          # never inherited from the submitter's shell: only a queue entry sets them
+GRES = {"small": "nvidia_b200_1g.45gb", "medium": "nvidia_b200_3g.90gb", "full": "nvidia_b200"}
 
 
 def log(msg, dry=False):
@@ -82,15 +86,48 @@ def name_live(name):
     return p.returncode != 0 or name in p.stdout.split()
 
 
+def slice_free(sl):
+    """True when a GPU of this slice type is unallocated right now"""
+    n = sh(["scontrol", "show", "node", "dgx-b200", "-d"])
+    if n.returncode != 0: return False
+    total = re.search(r"^\s*Gres=.*$", n.stdout, re.M); used = re.search(r"^\s*GresUsed=.*$", n.stdout, re.M)
+    if not total or not used: return False
+    count = lambda line: sum(int(m) for m in re.findall(rf"gpu:{re.escape(GRES[sl])}:(\d+)", line))
+    return count(used.group(0)) < count(total.group(0))
+
+
 def full_free():
     """True when a whole B200 is unallocated and no other user's pending job asks for one"""
-    n = sh(["scontrol", "show", "node", "dgx-b200", "-d"]); p = sh(["squeue", "-h", "-t", "PENDING", "-o", "%u|%b"])
-    if n.returncode != 0 or p.returncode != 0: return False
-    total = re.search(r"^\s*Gres=.*?gpu:nvidia_b200:(\d+)", n.stdout, re.M); used = re.search(r"^\s*GresUsed=.*$", n.stdout, re.M)
-    if not total or not used: return False
-    u = re.search(r"gpu:nvidia_b200:(\d+)", used.group(0))
-    waiting = any(l.split("|")[0] != USER and re.search(r"gpu:nvidia_b200:\d", l) for l in p.stdout.splitlines() if "|" in l)
-    return (int(u.group(1)) if u else 0) < int(total.group(1)) and not waiting
+    p = sh(["squeue", "-h", "-t", "PENDING", "-o", "%u|%b"])
+    if p.returncode != 0 or not slice_free("full"): return False
+    return not any(l.split("|")[0] != USER and re.search(r"gpu:nvidia_b200:\d", l) for l in p.stdout.splitlines() if "|" in l)
+
+
+def sbatch(spec_path, env): return subprocess.run(["bash", f"{H}/run_slurm.sh", spec_path], capture_output=True, text=True, env=env)
+
+
+def candidate(q, st, sl):
+    return any(st[r["id"]]["status"] == "pending" and sl in ([st[r["id"]]["slice"]] if st[r["id"]]["slice"] else r["slices"]) for r in q["runs"])
+
+
+def release_blockers(q, st, slices, dry):
+    """cancel our pending jobs that only hold a place (no free GPU of their type) and are older than a job of ours that could start now -> partitions that could start now"""
+    mine = [(r, st[r["id"]]) for r in q["runs"] if st[r["id"]]["status"] == "running" and job_state(st[r["id"]]["jobs"][-1]) == "PENDING"]
+    new = [sl for sl in slices if not part_busy(PART[sl]) and (full_free() if sl == "full" else slice_free(sl)) and (candidate(q, st, sl) or (sl == "full" and q.get("full_extra") and pick_full_base(q, st)))]
+    ready_ids = [s["jobs"][-1] for r, s in mine if slice_free(s["slice"])] + ([float("inf")] if new else [])
+    for r, s in mine:
+        jid = s["jobs"][-1]
+        if dry or slice_free(s["slice"]) or not any(i > jid for i in ready_ids): continue
+        sh(["scancel", "--state=PENDING", str(jid)]); time.sleep(3)
+        if not job_state(jid).startswith("CANCELLED"): continue          # it started in between, or the cancel did not take: leave it tracked
+        s["jobs"].pop(); s["status"] = "pending"; s.setdefault("cancelled_pending", []).append(jid)
+        if not s["jobs"]:
+            if s.pop("adopted_full", None):
+                for x in q["runs"]:
+                    if x["base"] == r["base"]: st[x["id"]]["slice"] = None; st[x["id"]].pop("adopted_full", None)
+            else: s["slice"] = None
+        log(f"{r['id']}: job {jid} was only holding a place on a full slice type and is older than a job of ours that can start now -> cancelled, queued again behind it", dry)
+    return new
 
 
 def load(qf):
@@ -113,7 +150,7 @@ def unadopt_if_pending(q, st, r, jid, dry):
     if waited < 90 or (full_free() and waited < FULL_PEND_LIMIT_S): return False
     if dry: return False
     sh(["scancel", "--state=PENDING", str(jid)]); time.sleep(5)
-    if job_state(jid) in ("RUNNING", "CONFIGURING", "COMPLETING"): return False          # it started in between: keep it on full
+    if not job_state(jid).startswith("CANCELLED"): return False          # it started in between (keep it on full), or the cancel did not take
     for x in mates:
         sx = st[x["id"]]; sx["slice"] = None; sx.pop("adopted_full", None)
     s["status"] = "pending"; s.setdefault("cancelled_pending", []).append(s["jobs"].pop())
@@ -175,6 +212,8 @@ def pick_full_base(q, st):
 
 def submit_round(q, st, dry, assume_free=False, slices=("small", "medium", "full")):
     planned = []
+    if not assume_free:
+        first = release_blockers(q, st, slices, dry); slices = tuple(first) + tuple(s for s in slices if s not in first)          # what can start now is submitted first
     for sl in slices:
         part = PART[sl]
         if (not assume_free and part_busy(part)) or any(p[1] == sl for p in planned): continue
@@ -204,7 +243,7 @@ def submit_round(q, st, dry, assume_free=False, slices=("small", "medium", "full
                 planned.append((r["id"], sl)); st[r["id"]] = dict(s, status="planned", slice=s["slice"] or sl)
             else:
                 os.makedirs(f"{H}/specs", exist_ok=True); json.dump(spec, open(sp, "w"), indent=1)
-                p = subprocess.run(["bash", f"{H}/run_slurm.sh", sp], capture_output=True, text=True, env=env)
+                p = sbatch(sp, env)
                 jid = p.stdout.strip().split(";")[0]
                 if p.returncode != 0 or not jid.isdigit():
                     log(f"{r['id']}: sbatch on {sl} FAILED rc={p.returncode}: {(p.stdout + p.stderr).strip()[-300:]}"); break

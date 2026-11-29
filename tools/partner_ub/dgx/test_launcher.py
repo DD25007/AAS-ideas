@@ -91,6 +91,7 @@ s, d = one(R("a0"), 7, "UNKNOWN", None); check("Slurm cannot answer -> stays run
 
 # full-slot adoption
 S.run_dir = lambda r: f"{live_s}/none/{r['id']}"
+S.slice_free = lambda sl: False; real_release = S.release_blockers
 
 
 def Q():
@@ -116,6 +117,32 @@ for k in range(4): st[f"c{k}"].update(slice="full", adopted_full=True)
 st["c0"].update(status="done", jobs=[12]); st["c1"].update(status="running", jobs=[13], submitted_at=time.time() - 9000); STATE[13] = "PENDING"
 S.refresh(q, st, False); check("after a seed has run on full the base stays there", st["c1"]["status"] == "running" and st["c2"]["slice"] == "full")
 
+
+
+# no self-blocking: a place-holding pending job never stays ahead of a job of ours that can start now
+def blocking(jobs, free, busy):
+    """jobs: {run id: (job id, slice)} pending in Slurm; free: slice types with a free GPU; busy: partitions with a job of ours -> (state, submissions, cancelled ids)"""
+    q, st = Q(); q["full_extra"] = False; cancelled = []; sent = []; S.H = live_s
+    for i, (jid, sl) in jobs.items(): st[i].update(status="running", jobs=[jid], slice=sl)
+    S.job_state = lambda j: "CANCELLED" if j in cancelled else "PENDING"; S.slice_free = lambda sl: sl in free; S.full_free = lambda: "full" in free
+    S.part_busy = lambda p: any(S.PART[sl] == p and j not in cancelled for j, sl in jobs.values()) or p in busy
+
+    def sh(c):
+        if c[0] == "scancel": cancelled.append(int(c[-1]))
+        return S.subprocess.CompletedProcess(c, 0, "", "")
+    S.sh = sh; S.sbatch = lambda sp, env: (sent.append(sp.rsplit("/", 1)[1]), S.subprocess.CompletedProcess([], 0, str(100 + len(sent)), ""))[1]
+    S.name_live = lambda n: False; sl0 = S.time.sleep; S.time.sleep = lambda x: None; S.submit_round(q, st, False, False, ("medium", "small")); S.time.sleep = sl0
+    return st, sent, cancelled
+
+
+st, sent, c = blocking({"p0": (10, "medium")}, {"small"}, set())
+check("place-holder on medium + small free: cancelled, small submitted first, medium queued again behind", c == [10] and [x.split("__")[1] for x in sent] == ["small.json", "medium.json"] and st["p0"]["resubmits"] == 0)
+st, sent, c = blocking({"p0": (10, "medium"), "i0": (11, "small")}, {"small"}, set())
+check("pending small with a free GPU behind our medium place-holder: the place-holder is re-queued", c == [10] and sent == ["p0__medium.json"] and st["i0"]["jobs"] == [11])
+st, sent, c = blocking({"p0": (12, "medium"), "i0": (11, "small")}, {"small"}, set())
+check("the startable job is already ahead: nothing is cancelled", c == [] and sent == [])
+st, sent, c = blocking({"p0": (10, "medium")}, set(), {"small-b200"})
+check("nothing of ours can start: the place-holder stays", c == [] and sent == [])
 print(f"{N[1]}/{N[0]} PASS", flush=True)
 for p in (live_s, xfer_s): shutil.rmtree(p, ignore_errors=True)
 sys.exit(0 if N[0] == N[1] else 1)

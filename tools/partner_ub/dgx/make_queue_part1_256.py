@@ -3,7 +3,8 @@
   make_queue_part1_256.py --gates gates.json --use pplr=pplr[,base=smoke_key ...] [--drop base,...] -o queue_part1_256.json [--plan plan.json]
 --use: which smoke run decides a base's epoch time and determinism setting (default: the base's own smoke; a re-smoke has another key).
 Projection per slot = epochs x epoch-1 time (scaled from the smoke's slot by the DGX ICE per-slot epoch times) + start-up per stage + eval.
-Every base is pinned to medium or small (all assignments tried; smallest makespan, then smallest total); full is only the submitter's full_extra.
+Every base is pinned to medium or small: all assignments tried; smallest makespan (slot's expected wait --offset + its load), then Purification's earliest start, then smallest
+total.  --fix base=slot pins a base that is already queued or running there.  full is only the submitter's full_extra.
 stall_min = max(45, 4 x smoke epoch minutes); --time = 1.5 x projection, at most 4 days."""
 import os, re, glob, json, math, argparse, datetime, itertools
 
@@ -38,6 +39,7 @@ def eval_s(res, base):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("--gates", required=True); ap.add_argument("--use", default=""); ap.add_argument("--drop", default=""); ap.add_argument("-o", required=True); ap.add_argument("--plan")
+    ap.add_argument("--fix", default="", help="base=slot,..."); ap.add_argument("--offset", default="", help="slot=hours before a job can start there, ...")
     a = ap.parse_args(); G = json.load(open(a.gates)); res = G["runs"]; dgx = G["dgx_ice_epoch_s"]
     use = dict(kv.split("=", 1) for kv in a.use.split(",") if kv); drop = set(x for x in a.drop.split(",") if x)
     B = {}
@@ -48,14 +50,17 @@ if __name__ == "__main__":
         h = {s: (sum(ep) * T[s] + len(ep) * su + ev) / 3600 for s in T}
         B[base] = dict(smoke=use.get(base, base), smoke_slot=sl, smoke_epoch_s=t, epoch_s=T, startup_s=su, eval_s=ev, eval_source=evsrc, epochs=ep, proj_h=h, det=bool(r["det_on"]),
                        stall_min=int(max(45, math.ceil(4 * t / 60))))
+    fix = dict(kv.split("=", 1) for kv in a.fix.split(",") if kv); off = {s: 0.0 for s in SLOTS}; off.update({k: float(v) for k, v in (kv.split("=", 1) for kv in a.offset.split(",") if kv)})
     names = list(B); best = None
     for pins in itertools.product(SLOTS, repeat=len(names)):
+        if any(fix.get(n, p) != p for n, p in zip(names, pins)): continue
         load = {s: sum(4 * B[n]["proj_h"][s] for n, p in zip(names, pins) if p == s) for s in SLOTS}
-        key = (round(max(load.values()), 3), sum(load.values()))
+        pur = off[dict(zip(names, pins))["purification"]] if "purification" in names else 0.0
+        key = (round(max(off[s] + load[s] for s in SLOTS if load[s] > 0), 1), pur, sum(load.values()))
         if best is None or key < best[0]: best = (key, dict(zip(names, pins)), load)
     _, pin, load = best
     order = sorted(names, key=lambda n: (n != "purification", B[n]["proj_h"][pin[n]]))          # Purification first, then the shortest base of each slot
-    runs = []; clock = {s: 0.0 for s in SLOTS}; finish = {}
+    runs = []; clock = dict(off); finish = {}
     for n in order:
         s = pin[n]; start = clock[s]; clock[s] += 4 * B[n]["proj_h"][s]; finish[n] = (start, clock[s])
         env = dict(UB_MP_START="fork", **({"UB_DETERMINISTIC": "1"} if B[n]["det"] else {}))
@@ -64,10 +69,11 @@ if __name__ == "__main__":
                              time={x: slurm_time(1.5 * B[n]["proj_h"][x] * 3600) for x in ("medium", "small", "full")}, proj_h={x: round(v, 2) for x, v in B[n]["proj_h"].items()},
                              env=env, stall_min=B[n]["stall_min"]))
     json.dump(dict(name="part1_256x128_off", full_extra=True, runs=runs), open(a.o, "w"), indent=1)
-    plan = dict(made=datetime.datetime.now().isoformat(timespec="seconds"), pin=pin, order=order, load_h=load, makespan_h=max(load.values()), start_finish_h=finish, bases=B)
+    span = max(clock[s] for s in SLOTS if load[s] > 0)
+    plan = dict(made=datetime.datetime.now().isoformat(timespec="seconds"), pin=pin, order=order, offset_h=off, load_h=load, makespan_h=span, start_finish_h=finish, bases=B)
     if a.plan: json.dump(plan, open(a.plan, "w"), indent=1)
     print(f"{'base':16s} {'slot':7s} {'det':4s} {'smoke ep s':>10s} {'h/run med':>9s} {'small':>6s} {'full':>6s} {'stall':>5s} {'--time (slot)':>13s} {'start h':>7s} {'finish h':>8s}")
     for n in order:
         b = B[n]; s = pin[n]; x = [r for r in runs if r["base"] == n][0]
         print(f"{n:16s} {s:7s} {str(b['det']):4s} {b['smoke_epoch_s']:10.0f} {b['proj_h']['medium']:9.2f} {b['proj_h']['small']:6.2f} {b['proj_h']['full']:6.2f} {b['stall_min']:5d} {x['time'][s]:>13s} {finish[n][0]:7.1f} {finish[n][1]:8.1f}")
-    print(f"load (h): {({k: round(v, 1) for k, v in load.items()})}  makespan {max(load.values()):.1f} h; {len(runs)} runs -> {a.o}")
+    print(f"offset (h): {off}  load (h): {({k: round(v, 1) for k, v in load.items()})}  makespan {span:.1f} h from now; {len(runs)} runs -> {a.o}")

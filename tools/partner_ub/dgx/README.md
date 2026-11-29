@@ -14,6 +14,7 @@ The files live in the run tree (`tools/partner_ub/dgx/`, branch dgx-b200); `~/dg
 | `submitter.py` | fills each partition (one job per partition) from an ordered queue; re-submits failures (resume) up to 3 times; retries pending transfers; `full_extra` moves a not-yet-started base to a free whole B200 |
 | `transfer.py <run dir>` | post step of a finished run: /home -> /bhallukah (ionice rsync, checksum dry-run 0 lines, `transferred` markers), then deletes the live copy |
 | `test_launcher.py <scratch1> <scratch2>` | tests of transfer.py and the submitter state machine (Slurm stubbed) |
+| `check_cmds.py` / `smoke_gates.py` / `make_queue_part1_256.py` | 29 Nov launch: line check vs airawat cmd.txt, smoke gates G1-G4, slot plan + queue |
 | `make_queue.py` | builds a queue file |
 | `qwatch.py` | queue monitor: free slots per partition, pending jobs, my jobs + UB run progress, submitter status (`watch -n 10 python3 -I qwatch.py`, or `--loop 30` in tmux) |
 | `calib_compare.py` | ICE sq224 calibration report, DGX vs airawat (read only; `--allow-partial` = print only) → `/bhallukah/dd25007/phaseUB_dgx/calib_ice_sq224_report.md` |
@@ -31,6 +32,7 @@ python3 -I submitter.py --queue Q --dry-run [--assume-free --slices medium,small
 **Add a queue:** `python3 -I make_queue.py --base pplr --recipe sq224 --seeds 0,1,2,3 --slices medium,small --time medium=12:00:00,small=13:00:00 --env UB_MP_START=fork -o queue_X.json`.
 Then add `"stall_min": N` per run (default 60) and start a submitter for it. A run keeps the slice type it first started on.
 Run only one submitter per partition set: two submitters would both see a free partition.
+**No self-blocking (29 Nov).** All slice types share the one node, and a pending job holds back later-submitted jobs whose time limit reaches past its planned start (seen 29 Nov 14:38-14:43: a small job waited behind another user's pending medium job). The submitter fills partitions with a free GPU of their type first, and when a job of ours could start now, it cancels any older pending job of ours that is only holding a place on a full slice type and queues it again behind (it loses its place to others who queued in between).
 
 **State of a run:**
 - `pending` → `running` (job id in `.state.json`) → `transfer_pending` (trained, copy not yet verified) → `done` (`<run dir>.transferred` exists). Smoke / `no_transfer` runs go straight to `done`.

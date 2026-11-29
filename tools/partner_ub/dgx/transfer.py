@@ -7,11 +7,13 @@ Order, so that a crash at any point is safe to repeat:
   3. checksum dry-run of the same pair: it must succeed and list 0 lines;
   4. markers `transferred`: <dest>/transferred, <backup>/transferred and, next to the live dir (it survives the deletion), <live>.transferred;
   5. delete the live dir.
-Any failure keeps the live dir and writes <live>.TRANSFER_PENDING (reason); the submitter calls this again on every pass.  <live>.transferred present = the run is done: never re-train it, only finish the deletion."""
+Any failure keeps the live dir and writes <live>.TRANSFER_PENDING (reason); the submitter calls this again on every pass.  <live>.transferred present = the run is done: never re-train it, only finish the deletion.
+A transfer filesystem that does not answer within 20 s counts as a failure; the job and the submitter run this as a child and stop waiting after a limit (run()), so a hung mount blocks neither."""
 import os, re, sys, json, time, glob, shutil, fcntl, socket, subprocess
 
 RUN_RE = re.compile(r"^part[0-9]+[a-z]?/[a-z0-9]+/(256x128|sq224)/[a-z0-9_]+/s[0-9]+$")
 RSYNC_TIMEOUT = 3600
+PROBE = ["timeout", "-k", "5", "20"]
 
 
 def roots():
@@ -49,6 +51,18 @@ def _write(path, text):
     os.replace(tmp, path)
 
 
+def reachable(path):
+    """the transfer root can be created / stat-ed within 20 s"""
+    return subprocess.run(PROBE + ["sh", "-c", 'mkdir -p "$0" && stat "$0" >/dev/null', path], capture_output=True).returncode == 0
+
+
+def run(live, wait):
+    """transfer(live) in a child process, waited for at most <wait> s -> True when it reported success; a child still busy is left running (its lock keeps a second one out)"""
+    p = subprocess.Popen([sys.executable, os.path.realpath(__file__), live])
+    try: return p.wait(timeout=wait) == 0
+    except subprocess.TimeoutExpired: _log(f"{live}: transfer still running after {wait} s: not waited for any longer"); return False
+
+
 def _rsync(flags, src, dst):
     cmd = ["ionice", "-c2", "-n7", "rsync", *flags, "--exclude=/transferred", f"{src}/", f"{dst}/"]
     return subprocess.run(cmd, capture_output=True, text=True, timeout=RSYNC_TIMEOUT)
@@ -78,6 +92,7 @@ def transfer(live):
             if not finals: raise RuntimeError("no checkpoint_final.pth.tar in the run dir")
             missing = [f for f in finals if not (os.path.exists(f"{bk}/{f}") and os.path.getsize(f"{bk}/{f}") == os.path.getsize(f"{live}/{f}"))]
             if missing: raise RuntimeError(f"backup incomplete under {bk}: {missing}")
+            if not reachable(xroot): raise RuntimeError(f"{xroot} does not answer within 20 s")
             if os.path.exists(f"{dst}/transferred"): raise RuntimeError(f"{dst} already carries a transferred marker of another copy: not overwriting")
             t0 = time.time(); os.makedirs(dst, exist_ok=True); _log(f"{live} -> {dst}: rsync starts")
             r = _rsync(["-rltc"], live, dst)          # -c: a re-try also repairs a destination file with the right size and time but wrong bytes

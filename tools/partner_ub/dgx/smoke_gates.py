@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Step 3 smoke gates of the 29 Nov launch (read only on every run dir; airawat's phaseUB is read only).
+"""Step 3 smoke gates of the 29 Nov launch (read only on every run dir).  From airawat only the epoch-0 labels are read (G4, each read under `timeout 20`); its epoch times come
+from the cached --air-ref file (owner update 29 Nov 14:38: airawat keeps 3C 256x128 s0 and ICE / PPLR 256x128 s0-s3 as its side of the comparison).
   smoke_gates.py [--smoke DIR] [--json out.json]
 G1 the production command ran through the end of epoch 1 without error (capped runs: finished, with the teacher checkpoint loaded by the student)
 G2 peak GPU memory <= 85 % of the slot's memory, peak job-cgroup RAM <= 85 % of the slot's cap
 G3 epoch-1 time vs prediction = airawat median 256x128 epoch of the base x (DGX / airawat ICE sq224 epoch ratio of the same slot type); deterministic-op warnings
 G4 epoch-0 cluster count within 2 % of airawat's seed-0 epoch-0 count (a seed that never got there: the next seed that did)"""
-import os, re, glob, json, argparse, datetime, statistics as S
+import io, os, re, glob, json, argparse, subprocess
 import numpy as np
 
 AIR = "/bhallukah/dd25007/phaseUB/part1"; BASES = ("clustercontrast", "ice", "pplr", "purification", "rtmem", "threec")
@@ -15,27 +16,17 @@ CAP_RAM = {"small": 48 * 1024, "medium": 96 * 1024, "full": 192 * 1024}
 SLOT_GPU = {"small": 45 * 1024, "medium": 90 * 1024, "full": 180 * 1024}          # nominal; the measured total of the slot is used where the smoke ran on it
 
 
-def air_epochs(base, recipe):
-    """airawat epoch times (s): label-file mtime steps within one attempt, all seeds"""
-    out = []
-    for s in range(4):
-        d = f"{AIR}/{base}/{recipe}/off/s{s}"
-        starts = [datetime.datetime.fromisoformat(l.split()[0]).timestamp() for l in open(f"{d}/cmd.txt")] if os.path.exists(f"{d}/cmd.txt") else []
-        for ld in (f"{d}/labels", f"{d}/stage_teacher/labels", f"{d}/stage_student/labels"):
-            t = {int(re.search(r"epoch(\d+)_", os.path.basename(f)).group(1)): os.path.getmtime(f) for f in glob.glob(f"{ld}/epoch*_labels_post.npy")}
-            out += [t[e + 1] - t[e] for e in t if e + 1 in t and t[e + 1] > t[e] and not any(t[e] < x <= t[e + 1] for x in starts)]
-    return out
-
-
 def clusters(f):
     lab = np.load(f); return len(set(lab.tolist()) - {-1})
 
 
 def air_e0(base):
+    """(cluster count, seed) of airawat's epoch-0 labels at 256x128: seed 0, else the next seed that has them.  The only airawat output read (G4), under `timeout 20`."""
     for s in range(4):
-        d = f"{AIR}/{base}/256x128/off/s{s}"
-        f = sorted(glob.glob(f"{d}/labels/epoch0_labels_base.npy") + glob.glob(f"{d}/stage_teacher/labels/epoch0_labels_base.npy"))
-        if f: return clusters(f[0]), s
+        d = f"{AIR}/{base}/256x128/off/s{s}" + ("/stage_teacher" if base == "purification" else "")
+        r = subprocess.run(["timeout", "-k", "5", "20", "cat", f"{d}/labels/epoch0_labels_base.npy"], capture_output=True)
+        if r.returncode == 0: return clusters(io.BytesIO(r.stdout)), s
+        if r.returncode != 1 or b"No such file" not in r.stderr: raise RuntimeError(f"airawat read did not answer: {d} rc={r.returncode} {r.stderr[-200:]!r}")
     return None, None
 
 
@@ -51,7 +42,7 @@ def one(d, base, capped):
     w = sorted({l.strip() for l in whole.splitlines() if "[ub-det] non-deterministic op warning" in l}); r["det_warnings"] = len(w); r["det_warning_lines"] = [x[:300] for x in w]
     r["guard_installed"] = whole.count("[nod-guard] installed")
     ld = f"{d}/stage_teacher/labels" if base == "purification" else f"{d}/labels"
-    t = {int(re.search(r"epoch(\d+)_", os.path.basename(f)).group(1)): os.path.getmtime(f) for f in glob.glob(f"{ld}/epoch*_labels_post.npy")}
+    t = {int(re.search(r"epoch(-?\d+)_", os.path.basename(f)).group(1)): os.path.getmtime(f) for f in glob.glob(f"{ld}/epoch*_labels_post.npy")}
     r["epoch0_s"] = round(t[1] - t[0]) if 0 in t and 1 in t else None; r["epoch1_s"] = round(t[2] - t[1]) if 1 in t and 2 in t else None
     if os.path.exists(f"{ld}/epoch0_labels_base.npy"): r["e0_clusters"] = clusters(f"{ld}/epoch0_labels_base.npy")
     v = [int(l.split(",")[1]) for l in open(f"{d}/vram.csv")] if os.path.exists(f"{d}/vram.csv") else []
@@ -64,15 +55,15 @@ def one(d, base, capped):
         r["eval_json"] = os.path.exists(f"{d}/eval_external.json")
         r["teacher_loaded"] = bool(re.search(r"=> Loaded checkpoint '[^']*stage_teacher[^']*checkpoint_final", whole)) if base == "purification" else None
         r["G1"] = r["run_done"] == "FINISHED" and r["state"] == "FINISHED" and not r["error_lines"] and (base != "purification" or (r["teacher_loaded"] and len(finals) == 2)) and r["eval_json"]
-        stu = {int(re.search(r"epoch(\d+)_", os.path.basename(f)).group(1)): os.path.getmtime(f) for f in glob.glob(f"{d}/stage_student/labels/epoch*_labels_post.npy")}
+        stu = {int(re.search(r"epoch(-?\d+)_", os.path.basename(f)).group(1)): os.path.getmtime(f) for f in glob.glob(f"{d}/stage_student/labels/epoch*_labels_post.npy")}
         r["student_epochs"] = sorted(stu)
     else:
         r["G1"] = r["state"] == "FINISHED" and r["run_done"] == "FINISHED" and r["epoch1_s"] is not None and not r["error_lines"] and r["attempts"] == 1
     return r
 
 
-def gates(res):
-    ref_ice = S.median(air_epochs("ice", "sq224"))
+def gates(res, air_ref):
+    ref_ice = air_ref["epoch_ice_sq224"]["median_s"]
     ratio = {k: v / ref_ice for k, v in DGX_ICE.items()}
     for k, r in res.items():
         if "slice" not in r: continue
@@ -82,7 +73,7 @@ def gates(res):
             r["gpu_frac"] = {s: r["gpu_peak_mib"] / (tot if s == sl else SLOT_GPU[s]) for s in SLOT_GPU}
         if r.get("ram_peak_mib"): r["ram_frac"] = {s: r["ram_peak_mib"] / CAP_RAM[s] for s in CAP_RAM}
         if r["capped"]: continue
-        a = air_epochs(base, "256x128"); r["air_epoch_s"] = S.median(a); r["air_n"] = len(a); r["air_p25_s"] = float(np.percentile(a, 25))
+        a = air_ref["epoch_256x128"][base]; r["air_epoch_s"] = a["median_s"]; r["air_n"] = a["n"]; r["air_p25_s"] = a["p25_s"]
         r["ratio"] = ratio[sl]; r["pred_epoch_s"] = r["air_epoch_s"] * ratio[sl]
         if r.get("epoch1_s"): r["epoch_over_pred"] = r["epoch1_s"] / r["pred_epoch_s"]; r["needs_nondet_resmoke"] = r["det_on"] and r["epoch_over_pred"] > 1.2
         n, s = air_e0(base); r["air_e0"] = n; r["air_e0_seed"] = s
@@ -91,12 +82,13 @@ def gates(res):
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(); ap.add_argument("--smoke", default="/home/dd25007/research/phaseUB_dgx/smoke"); ap.add_argument("--json"); a = ap.parse_args()
+    ap = argparse.ArgumentParser(); ap.add_argument("--smoke", default="/home/dd25007/research/phaseUB_dgx/smoke"); ap.add_argument("--json")
+    ap.add_argument("--air-ref", default="/home/dd25007/research/phaseUB_dgx/airawat_ref_20261129.json", help="cached airawat epoch times"); a = ap.parse_args()
     res = {}
     for d in sorted(glob.glob(f"{a.smoke}/*")):
         k = os.path.basename(d); base = k.split("_")[0]
         if base in BASES: res[k] = one(d, base, k.endswith("_capped"))
-    out = gates(res)
+    out = gates(res, json.load(open(a.air_ref)))
     if a.json: json.dump(out, open(a.json, "w"), indent=1)
     print("ratios DGX/airawat ICE:", {k: round(v, 3) for k, v in out["ratio"].items()}, "| airawat ICE sq224 epoch", round(out["air_ice_sq224_epoch_s"]), "s")
     for k, r in res.items():

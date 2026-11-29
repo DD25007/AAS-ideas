@@ -26,6 +26,7 @@ UB_ROOT = os.environ.get("UB_ROOT", "/home/dd25007/research/phaseUB_dgx")
 USER = os.environ.get("USER", "dd25007")
 MAX_RESUBMIT = 3
 FULL_PEND_LIMIT_S = 1200
+XFER_WAIT_S = 900          # longest a pass waits for one transfer; the copy goes on in its own process
 ACTIVE = {"PENDING", "RUNNING", "CONFIGURING", "COMPLETING", "REQUEUED", "RESIZING", "SUSPENDED"}
 GAVE_UP = ("GAVE_UP", "EXIT0_NO_CKPT", "FINISHED_POST_FAILED")
 SPEC_KEYS = ("peak", "smoke", "no_post", "variant", "teacher_only", "stall_min", "test_cmd", "stop_after_epoch", "sample_s", "no_backup", "no_transfer", "one_attempt", "signal_s")
@@ -125,7 +126,7 @@ def refresh(q, st, dry):
         s = st[r["id"]]; d = run_dir(r)
         if X.is_transferred(d):
             if s["status"] != "done": s["status"] = "done"; log(f"{r['id']}: transferred marker present -> done", dry)
-            if os.path.exists(d) and not dry and not (s["jobs"] and job_state(s["jobs"][-1]) in ACTIVE): X.transfer(d)          # finishes a partial deletion of the live copy
+            if os.path.exists(d) and not dry and not (s["jobs"] and job_state(s["jobs"][-1]) in ACTIVE): X.run(d, XFER_WAIT_S)          # finishes a partial deletion of the live copy
             continue
         if s["status"] != "running": continue
         jid = s["jobs"][-1]; js = job_state(jid)
@@ -147,7 +148,7 @@ def refresh(q, st, dry):
         s = st[r["id"]]
         if s["status"] != "transfer_pending": continue
         if dry: log(f"{r['id']}: would retry the transfer of {run_dir(r)}", dry); continue
-        if X.transfer(run_dir(r)): s["status"] = "done"; log(f"{r['id']}: transferred -> done")
+        if X.run(run_dir(r), XFER_WAIT_S): s["status"] = "done"; log(f"{r['id']}: transferred -> done")
         else:
             try: why = open(X.pending(run_dir(r))).read().strip()[-300:]
             except OSError: why = "see transfer.log"

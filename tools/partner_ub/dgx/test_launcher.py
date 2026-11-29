@@ -57,6 +57,9 @@ check("checksum dry-run lists a line: pending, live kept, no marker anywhere", n
 X._rsync = real
 open(f"{xfer_s}/root/{rel}/eval_external.json", "r+b").write(b"corrupt"); st = os.stat(f"{d}/eval_external.json"); os.utime(f"{xfer_s}/root/{rel}/eval_external.json", (st.st_atime, st.st_mtime))
 before = tree(d); check("destination with right size and time but wrong bytes is repaired on retry", X.transfer(d) and tree(f"{xfer_s}/root/{rel}") == before)
+d, rel = mk(6); rr = X.reachable; X.reachable = lambda p: False
+check("transfer filesystem does not answer: pending, live kept, nothing copied", not X.transfer(d) and os.path.exists(f"{d}/run.done") and os.path.exists(X.pending(d)) and not os.path.exists(f"{xfer_s}/root/{rel}")); X.reachable = rr
+check("child-process transfer: returns True and moves the run", X.run(d, 300) and not os.path.exists(d) and os.path.exists(X.marker(d)))
 d, rel = mk(5, rel="smoke/ice"); check("smoke dir: never moved or deleted", not X.transfer(d) and os.path.exists(f"{d}/run.done") and not os.path.exists(f"{xfer_s}/root/{rel}"))
 check("run-dir pattern", X.rel_of(f"{live_s}/root/part1/ice/256x128/off/s0") and not X.rel_of(f"{live_s}/root") and not X.rel_of(f"{live_s}/root/part1/ice") and not X.rel_of("/bhallukah/dd25007/phaseUB/part1/ice/256x128/off/s0"))
 

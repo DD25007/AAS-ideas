@@ -306,5 +306,5 @@ if __name__ == "__main__":
     if rc == 0 and not smoke and not spec.get("no_transfer") and X.rel_of(r.out) and X.run_done(r.out) == "FINISHED":
         signal.signal(signal.SIGUSR1, signal.SIG_IGN); signal.signal(signal.SIGTERM, signal.SIG_DFL)          # a time-limit warning must not interrupt the copy
         r.w(f"post step: transfer to {X.roots()[1]}/{X.rel_of(r.out)} (log: {X.roots()[0]}/transfer.log)"); sys.stdout.flush()
-        X.transfer(r.out)          # failure = TRANSFER_PENDING, live copy kept, the submitter retries; the training result stands, exit 0
+        X.run(r.out, 1800)          # failure = TRANSFER_PENDING, live copy kept, the submitter retries; the training result stands, exit 0; a hung mount does not hold the GPU slot
     sys.exit(rc)

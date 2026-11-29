@@ -11,6 +11,11 @@
                                             (transitive closure) are skipped / merged for free and cost nothing.
                              The answers are appended to the sampler's ML / CL lists (so ConSam's later cycles see them), then the caller re-runs
                              constrained_clustering.
+  --merge-queries centroid20 | dino20   (Phase D3, deployable orderings; ground truth is used ONLY to answer, never to order)
+                             same units / candidates / medoid questions / closure as oracle20, only the ORDER differs:
+                               centroid20 = candidate pairs in centroid-cosine order (memory bank), then all other same-dataset unit pairs in that order;
+                               dino20     = candidate pairs in cosine order of the unit centroids of frozen DINOv2-large CLS features (cache given by
+                                            --merge-dino-cache), ties by the centroid order, then all other same-dataset unit pairs in centroid order.
   --consam-cycle0-cut K      after ConSam's first cycle, drop the LAST K pairs it produced, in its production order (equal-budget arm).
   --human-pair-cap N         hard cap on all human pairs (ConSam + merge): the ConSam budget of a cycle is min(its budget, N - consumed - merge
                              questions still to come).
@@ -22,6 +27,10 @@ import collections
 import json
 
 import numpy as np
+
+
+MODES = ("off", "oracle20", "centroid20", "dino20", "fuse_u", "fuse_sel")      # fuse_u / fuse_sel: infra/merge_fuse.py (Phase E1)
+DINO_CACHE_DEFAULT = "/bhallukah/dd25007/phaseD3/dino_pool.npy"
 
 
 # ------------------------------------------------------------------ flags
@@ -50,8 +59,12 @@ def check_args(args, parser):
         parser.error("--merge-queries / --human-pair-cap are exclusive with --al-cycle-cap(s)")
     if args.full_supervision or args.oracle_merge:
         parser.error("--merge-queries is exclusive with --full-supervision and --oracle-merge")
-    if args.merge_queries not in ("off", "oracle20"):
-        parser.error("--merge-queries must be off or oracle20")
+    if args.merge_queries not in MODES:
+        parser.error("--merge-queries must be one of " + "|".join(MODES))
+    if getattr(args, "merge_routing", "off") not in ("off", "yield"):
+        parser.error("--merge-routing must be off|yield")
+    if getattr(args, "merge_routing", "off") == "yield" and (args.merge_queries not in ("fuse_u", "fuse_sel") or args.human_pair_cap is None):
+        parser.error("--merge-routing yield needs --merge-queries fuse_u|fuse_sel and --human-pair-cap")
     if args.merge_queries != "off":
         eps = merge_epochs(args)
         if not eps or any(e < 0 or e >= args.epochs for e in eps):
@@ -63,6 +76,8 @@ def check_args(args, parser):
 # ------------------------------------------------------------------ budget
 def reserve_after(args, epoch):
     """merge questions still to be asked at this epoch (after ConSam's select) and at later cycles"""
+    if getattr(args, "merge_routing", "off") == "yield":      # E1 routing: the later cycles' merge budget is derived from what is left, ConSam keeps its own room (infra/merge_fuse.R_RES)
+        return 0
     return int(args.merge_q_per_cycle) * sum(1 for e in merge_epochs(args) if e >= epoch)
 
 
@@ -130,14 +145,22 @@ def unit_geometry(labels, feats, ds):
     udom = np.array([collections.Counter(ds[m].tolist()).most_common(1)[0][0] for m in members])
     cent = np.stack([feats[m].mean(0) for m in members])
     cent /= np.linalg.norm(cent, axis=1, keepdims=True)
-    medoid = np.array([members[u][np.argmax(feats[members[u]] @ cent[u])] for u in range(U)])
+    # medoid = the member closest to the centroid among the images of the unit's MAJORITY dataset, so a question about two units is always within one dataset
+    # (a unit that mixes datasets, e.g. 4 Dog + 2 Cat images, would otherwise get a medoid from the minority dataset; seen once in the D2.1 gate-2 run)
+    dom = [members[u][ds[members[u]] == udom[u]] for u in range(U)]
+    medoid = np.array([dom[u][np.argmax(feats[dom[u]] @ cent[u])] for u in range(U)])
     return dict(unit=unit, U=U, members=members, udom=udom, cent=cent, medoid=medoid)
 
 
-def ask(labels, feats, ml_pairs, cl_pairs, gt, ds, q, k_nn=20):
-    """-> (answers [(a, b, same)], stats).  labels (N,) int, feats (N, D) float32, gt (N,) int GT identity, ds (N,) int dataset index."""
-    g = unit_geometry(labels, feats, ds)
-    U, unit, medoid, udom, members = g["U"], g["unit"], g["medoid"], g["udom"], g["members"]
+def order_pairs(g, k_nn, mode, dino=None, cand_units=None, ident=None):
+    """Ordering of the same-dataset unit pairs.  NO ground-truth argument except `ident` (per-unit GT identity sets), which only mode oracle20 may be given.
+    -> (iu_a, iu_b, o, n_first, n_cand, n_cand_sharing): the pairs iu_a[o], iu_b[o] best first.
+    oracle20 : candidates sharing a GT identity first (centroid order), then everything else in centroid order        [D2]
+    centroid20: candidates in centroid order, then everything else in centroid order
+    dino20   : candidates by DINOv2 unit-centroid cosine (ties: centroid order), then everything else in centroid order"""
+    assert (ident is not None) == (mode == "oracle20"), "ground truth may enter the ordering only in mode oracle20"
+    assert (dino is not None) == (mode == "dino20")
+    U, udom = g["U"], g["udom"]
     Dc = 1 - g["cent"] @ g["cent"].T
     iu = np.triu_indices(U, 1)
     keep = udom[iu[0]] == udom[iu[1]]
@@ -146,6 +169,8 @@ def ask(labels, feats, ml_pairs, cl_pairs, gt, ds, q, k_nn=20):
     # candidates: for every unit its k_nn nearest same-dataset units
     cand = set()
     for u in range(U):
+        if cand_units is not None and u not in cand_units:
+            continue
         same = np.where((udom == udom[u]) & (np.arange(U) != u))[0]
         if len(same) == 0:
             continue
@@ -153,14 +178,61 @@ def ask(labels, feats, ml_pairs, cl_pairs, gt, ds, q, k_nn=20):
         for v in nn.tolist():
             cand.add((min(u, v), max(u, v)))
     keyc = np.fromiter(((a, b) in cand for a, b in zip(iu[0].tolist(), iu[1].tolist())), dtype=bool, count=len(iu[0]))
-    ident = [set(gt[m].tolist()) for m in members]
-    share = np.zeros(len(iu[0]), dtype=bool)
-    for i in np.where(keyc)[0].tolist():
-        share[i] = bool(ident[iu[0][i]] & ident[iu[1][i]])
-    first = (keyc & share)[oB]
-    o = np.concatenate([oB[first], oB[~first]])                          # D1.6 ORACLE order
-    A_, B_ = iu[0][o].tolist(), iu[1][o].tolist()
-    n_first = int(first.sum())
+    n_sharing = 0
+    if mode == "oracle20":
+        share = np.zeros(len(iu[0]), dtype=bool)
+        for i in np.where(keyc)[0].tolist():
+            share[i] = bool(ident[iu[0][i]] & ident[iu[1][i]])
+        first = (keyc & share)[oB]
+        o = np.concatenate([oB[first], oB[~first]])                      # D1.6 ORACLE order
+        n_first = int(first.sum()); n_sharing = n_first
+    elif mode == "centroid20":
+        first = keyc[oB]
+        o = np.concatenate([oB[first], oB[~first]])                      # = oB restricted to candidates, then the rest: candidate pairs first
+        n_first = int(first.sum())
+    elif mode == "dino20":
+        dc = np.stack([dino[m].mean(0) for m in g["members"]])           # float32, as D1.6 (tools/partner_d1/d16_sim.py)
+        dc /= np.linalg.norm(dc, axis=1, keepdims=True)
+        Dd = 1 - dc @ dc.T
+        first = keyc[oB]
+        cc = oB[first]
+        cc = cc[np.argsort(Dd[iu[0], iu[1]][cc], kind="stable")]         # DINO cosine, ties keep the centroid order
+        o = np.concatenate([cc, oB[~first]])
+        n_first = int(first.sum())
+    else:
+        raise ValueError(mode)
+    return iu[0], iu[1], o, n_first, len(cand), n_sharing
+
+
+def order_sha(a, b, o):
+    import hashlib
+    return hashlib.sha256(np.ascontiguousarray(a[o], dtype=np.int32).tobytes() + np.ascontiguousarray(b[o], dtype=np.int32).tobytes()).hexdigest()
+
+
+def load_dino(path, paths):
+    """DINOv2 cache of the pool (rows in the pool order used by train_al: [f for f, _, _ in sorted(dataset.train)]): checks the row count and the sha of the path list
+    against the cache's sidecar `<path>.json`.  -> (features float32, info dict for the log)"""
+    import hashlib
+    side = json.load(open(path + ".json"))
+    feats = np.load(path)
+    sha = hashlib.sha256(open(path, "rb").read()).hexdigest()
+    psha = hashlib.sha256("\n".join(paths).encode()).hexdigest()
+    assert sha == side["npy_sha256"], "DINO cache file does not match its recorded sha"
+    assert feats.shape[0] == len(paths) and psha == side["paths_sha256"], "DINO cache rows are not the training pool order"
+    return feats, {"dino_cache": path, "dino_cache_sha256": sha, "dino_cache_paths_sha256": psha, "dino_cache_shape": list(feats.shape)}
+
+
+def ask(labels, feats, ml_pairs, cl_pairs, gt, ds, q, k_nn=20, cand_units=None, mode="oracle20", dino=None, want_comp=False, forced_answers=None):
+    """-> (answers [(a, b, same)], stats).  labels (N,) int, feats (N, D) float32, gt (N,) int GT identity, ds (N,) int dataset index.
+    cand_units: None = every unit generates its k_nn nearest same-dataset candidates (the D2.1 design); a set of unit indices restricts the generators
+    (used offline to replay D1.6, where only fragment units generated candidates).
+    mode: oracle20 (D2, order uses GT) | centroid20 | dino20 (D3; the ordering code below never sees `gt`, only the answer loop does)."""
+    g = unit_geometry(labels, feats, ds)
+    U, unit, medoid, udom, members = g["U"], g["unit"], g["medoid"], g["udom"], g["members"]
+    ident = [set(gt[m].tolist()) for m in members] if mode == "oracle20" else None
+    iu0, iu1, o, n_first, n_cand, n_sharing = order_pairs(g, k_nn, mode, dino=dino, cand_units=cand_units, ident=ident)
+    osha = order_sha(iu0, iu1, o)
+    A_, B_ = iu0[o].tolist(), iu1[o].tolist()
     # image layer from the existing answers, cluster layer over units (loop of sim_d3.simulate)
     N = len(labels)
     iuf = _UF(N)
@@ -202,7 +274,7 @@ def ask(labels, feats, ml_pairs, cl_pairs, gt, ds, q, k_nn=20):
         if rb in blocks[ra]:                                             # already implied 'different'
             skipped += 1
             continue
-        same = bool(gt[a] == gt[b])
+        same = bool(gt[a] == gt[b]) if forced_answers is None else bool(forced_answers[len(answers)])   # forced_answers: offline test hook only
         answers.append((a, b, same))
         if idx < n_first:
             asked_from_first += 1
@@ -227,10 +299,21 @@ def ask(labels, feats, ml_pairs, cl_pairs, gt, ds, q, k_nn=20):
     by_ds = collections.defaultdict(lambda: [0, 0])
     for a, b, s in answers:
         by_ds[int(ds[a])][0 if s else 1] += 1
-    stats = {"units_before": int(U), "candidate_pairs": len(cand), "candidate_pairs_sharing_identity": n_first,
-             "asked": len(answers), "same": n_same, "different": len(answers) - n_same, "asked_from_sharing_candidates": asked_from_first,
+    stats = {"mode": mode, "order_uses_gt": mode == "oracle20", "order_sha256": osha,
+             "units_before": int(U), "candidate_pairs": n_cand, "candidate_pairs_sharing_identity": n_sharing,
+             "asked": len(answers), "same": n_same, "different": len(answers) - n_same, "asked_from_sharing_candidates": asked_from_first if mode == "oracle20" else None, "asked_from_candidates": asked_from_first,
              "free_merges_not_asked": free, "skipped_implied_different": skipped,
              "by_dataset_index": {str(k): {"same": v[0], "different": v[1]} for k, v in sorted(by_ds.items())}}
+    prior = {frozenset((int(x), int(y))) for x, y in ml_pairs} | {frozenset((int(x), int(y))) for x, y in cl_pairs}
+    seen = set()
+    n_rep = 0
+    for x, y, _ in answers:
+        k = frozenset((x, y))
+        n_rep += int(k in prior or k in seen)
+        seen.add(k)
+    stats["checks"] = {"cross_dataset": int(sum(1 for x, y, _ in answers if ds[x] != ds[y])), "self_pair": int(sum(1 for x, y, _ in answers if x == y)), "repeated": n_rep}
+    if want_comp:                                                        # offline checks only: unit -> component after the answers AND the free merges
+        stats["_unit_component"] = np.array([cuf.find(x) for x in range(U)])
     return answers, stats
 
 

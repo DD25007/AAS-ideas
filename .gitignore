@@ -36,3 +36,5 @@ outputs_*_queue.log
 # AAS temporal-drift blindness). Read-only analyses of frozen outputs, not part of
 # the pipeline; kept locally so they don't age into stale committed numbers.
 investigations/
+
+cleanup/

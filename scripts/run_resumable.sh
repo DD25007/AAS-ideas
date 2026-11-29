@@ -4,6 +4,8 @@
 #   scripts/run_resumable.sh <gpu> <run_dir> <train_al.py args...>
 # Writes <run_dir>/{cmd.txt,wrapper.log,attempt_N.log,logs/}; --logs-dir and --resume-save-epochs are added here.
 # env: MAX_RESUMES (default 3), RESUME_EVERY (default 10,20,30,40).
+#      ATTEMPT_START (default 0) and RESUME_FROM (default none): continue a run dir whose wrapper gave up -- attempts are numbered from ATTEMPT_START (existing attempt
+#      logs are not overwritten) and the first attempt resumes from RESUME_FROM; MAX_RESUMES then counts attempts, so pass ATTEMPT_START + the resumes you allow.
 set -uo pipefail
 GPU=${1:?usage: run_resumable.sh <gpu> <run_dir> <train_al.py args...>}
 RUN_DIR=${2:?run_dir}
@@ -19,8 +21,9 @@ MAX_RESUMES=${MAX_RESUMES:-3}
 RESUME_EVERY=${RESUME_EVERY:-10,20,30,40}
 echo "gpu=$GPU run_dir=$RUN_DIR args: $*" > "$RUN_DIR/cmd.txt"
 WRAPPER_LOG=$RUN_DIR/wrapper.log
-ATTEMPT=0
+ATTEMPT=${ATTEMPT_START:-0}
 RESUME_ARG=""
+[ -n "${RESUME_FROM:-}" ] && RESUME_ARG="--resume $RESUME_FROM"
 echo "[wrapper] $(date -Iseconds) launch pid=$$ gpu=$GPU git=$(git rev-parse --short HEAD)" >> "$WRAPPER_LOG"
 while true; do
   ATTEMPT_LOG=$RUN_DIR/attempt_${ATTEMPT}.log

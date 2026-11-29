@@ -7,6 +7,41 @@ import multiprocessing as mp, os, runpy, sys, importlib.util
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.path.dirname(HERE))
 if __name__ == "__main__":
     mp.set_start_method(os.environ.get("UB_MP_START", "forkserver"), force=True)      # dgx-b200: UB_MP_START=fork on the DGX (forkserver workers die there: /dev/shm semaphores vanish, see ub_dgx_setup_report.md); unset = forkserver as before
+    if os.environ.get("UB_DETERMINISTIC") == "1":
+        # dgx-b200 determinism test (owner, 29 Nov 2026), default off = no-op. Threads and MKL_CBWR are set before torch/numpy load MKL; cudnn.benchmark is pinned to False and
+        # cudnn.deterministic to True for the whole run (the base's own `cudnn.benchmark = True` becomes ineffective and is logged); torch.use_deterministic_algorithms(True, warn_only=True)
+        # with every distinct non-deterministic-op warning printed once as [ub-det]; the effective flags are printed at every clustering call (= the start of every epoch).
+        _n = str(len(os.sched_getaffinity(0)))
+        for _k in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"): os.environ[_k] = _n
+        os.environ["MKL_CBWR"] = "COMPATIBLE"; os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+        import warnings, torch
+        from torch.backends import ContextProp as _CP
+        _CM = type(torch.backends.cudnn)
+        def _pin(name, want, getter, setter):
+            def _set(v):
+                if bool(v) != want: print(f"[ub-det] cudnn.{name} = {v} requested by the base: ignored (pinned {want})", flush=True)
+                setter(want)
+            setattr(_CM, name, _CP(getter, _set)); setter(want)
+        _pin("benchmark", False, torch._C._get_cudnn_benchmark, torch._C._set_cudnn_benchmark)
+        _pin("deterministic", True, torch._C._get_cudnn_deterministic, torch._C._set_cudnn_deterministic)
+        torch.use_deterministic_algorithms(True, warn_only=True); torch.set_num_threads(int(_n))
+        warnings.filterwarnings("always", message=".*determinis.*")
+        _seen, _show0 = set(), warnings.showwarning
+        def _show(msg, cat, fn, ln, file=None, line=None):
+            s = str(msg)
+            if "determinis" in s:
+                if s not in _seen: _seen.add(s); print(f"[ub-det] non-deterministic op warning ({fn}:{ln}): {s[:400]}", flush=True)
+                return
+            _show0(msg, cat, fn, ln, file, line)
+        warnings.showwarning = _show
+        def _flags(tag):
+            print(f"[ub-det] {tag}: cudnn.benchmark={torch.backends.cudnn.benchmark} cudnn.deterministic={torch.backends.cudnn.deterministic} deterministic_algorithms={torch.are_deterministic_algorithms_enabled()}"
+                  f" (warn_only={torch.is_deterministic_algorithms_warn_only_enabled()}) torch_threads={torch.get_num_threads()} OMP/MKL={_n} MKL_CBWR={os.environ['MKL_CBWR']} CUBLAS_WORKSPACE_CONFIG={os.environ['CUBLAS_WORKSPACE_CONFIG']}", flush=True)
+        _flags("start")
+        from sklearn.cluster import DBSCAN as _DBd
+        _fp0, _ep = _DBd.fit_predict, [0]
+        def _fp_det(self, X, *a, **k): _flags(f"clustering call {_ep[0]} (epoch start)"); _ep[0] += 1; return _fp0(self, X, *a, **k)
+        _DBd.fit_predict = _fp_det
     if os.environ.get("UB_DINO_GUARD") == "1": sys.path.insert(0, HERE); import ub_guard_boot; ub_guard_boot.startup()          # Phase UB addendum 2: the DINOv2 guard of every run
     spec = importlib.util.spec_from_file_location("tfs", os.path.join(ROOT, "scripts", "train_forkserver.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
     if os.environ.get("RUN_MEMLOG"): m._start_memlog(os.environ["RUN_MEMLOG"])

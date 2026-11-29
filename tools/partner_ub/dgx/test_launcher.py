@@ -119,6 +119,39 @@ S.refresh(q, st, False); check("after a seed has run on full the base stays ther
 
 
 
+# a base's slice type is fixed once anything of it has run (29 Nov audit)
+def adopted(c0=None, started=None):
+    """base threec adopted to full; c0 = state of seed 0, started = run id that already has a dgx_status.json"""
+    shutil.rmtree(f"{live_s}/none", ignore_errors=True); q, st = Q()
+    for k in range(4): st[f"c{k}"].update(slice="full", adopted_full=True)
+    if c0: st["c0"].update(c0)
+    if started: os.makedirs(f"{live_s}/none/{started}"); open(f"{live_s}/none/{started}/dgx_status.json", "w").write("{}")
+    return q, st
+
+
+def release(q, st):
+    cancelled = []; S.slice_free = lambda sl: sl == "small"; S.full_free = lambda: False; S.part_busy = lambda p: False
+    S.job_state = lambda j: "CANCELLED" if j in cancelled else "PENDING"
+
+    def sh(c):
+        if c[0] == "scancel": cancelled.append(int(c[-1]))
+        return S.subprocess.CompletedProcess(c, 0, "", "")
+    S.sh = sh; sl0 = S.time.sleep; S.time.sleep = lambda x: None; S.release_blockers(q, st, ("full", "small"), False); S.time.sleep = sl0
+    return cancelled
+
+
+q, st = adopted(c0=dict(status="done", jobs=[12])); st["c1"].update(status="running", jobs=[13]); c = release(q, st)
+check("later full seed re-queued after seed 0 ran on full: the base stays on full", c == [13] and st["c1"]["status"] == "pending" and all(st[f"c{k}"]["slice"] == "full" for k in range(4)))
+q, st = adopted(started="c0"); st["c0"].update(status="running", jobs=[14]); c = release(q, st)
+check("Slurm re-queued first seed that had started on full: it resumes there", c == [14] and all(st[f"c{k}"]["slice"] == "full" for k in range(4)))
+q, st = adopted(); st["c0"].update(status="running", jobs=[15]); c = release(q, st)
+check("nothing of the adopted base ran: re-queueing gives it its pin back", c == [15] and all(st[f"c{k}"]["slice"] is None for k in range(4)))
+q, st = adopted(started="c0"); st["c0"].update(status="running", jobs=[16], submitted_at=time.time() - 9000); gone = []; S.full_free = lambda: False
+S.job_state = lambda j: "CANCELLED" if j in gone else "PENDING"; S.sh = lambda c: (gone.append(int(c[-1])) if c[0] == "scancel" else None, S.subprocess.CompletedProcess(c, 0, "", ""))[1]
+sl0 = S.time.sleep; S.time.sleep = lambda x: None; S.refresh(q, st, False); S.time.sleep = sl0
+check("Slurm re-queued first seed pending for long: not cancelled, not un-adopted", gone == [] and st["c0"]["status"] == "running" and st["c0"]["jobs"] == [16] and st["c0"]["slice"] == "full")
+shutil.rmtree(f"{live_s}/none", ignore_errors=True)
+
 # no self-blocking: a place-holding pending job never stays ahead of a job of ours that can start now
 def blocking(jobs, free, busy):
     """jobs: {run id: (job id, slice)} pending in Slurm; free: slice types with a free GPU; busy: partitions with a job of ours -> (state, submissions, cancelled ids)"""

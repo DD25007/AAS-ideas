@@ -110,6 +110,16 @@ def candidate(q, st, sl):
     return any(st[r["id"]]["status"] == "pending" and sl in ([st[r["id"]]["slice"]] if st[r["id"]]["slice"] else r["slices"]) for r in q["runs"])
 
 
+def base_started(q, st, r, jid):
+    """True once the slice type of r's base is fixed: a seed of it has a job other than the place-holding job `jid`, or has already started (dgx_status.json, e.g. a job
+    Slurm re-queued after a node failure) or is transferred"""
+    for x in q["runs"]:
+        if x["base"] != r["base"]: continue
+        d = run_dir(x)
+        if any(j != jid for j in st[x["id"]]["jobs"]) or os.path.exists(f"{d}/dgx_status.json") or X.is_transferred(d): return True
+    return False
+
+
 def release_blockers(q, st, slices, dry):
     """cancel our pending jobs that only hold a place (no free GPU of their type) and are older than a job of ours that could start now -> partitions that could start now"""
     mine = [(r, st[r["id"]]) for r in q["runs"] if st[r["id"]]["status"] == "running" and job_state(st[r["id"]]["jobs"][-1]) == "PENDING"]
@@ -121,7 +131,7 @@ def release_blockers(q, st, slices, dry):
         sh(["scancel", "--state=PENDING", str(jid)]); time.sleep(3)
         if not job_state(jid).startswith("CANCELLED"): continue          # it started in between, or the cancel did not take: leave it tracked
         s["jobs"].pop(); s["status"] = "pending"; s.setdefault("cancelled_pending", []).append(jid)
-        if not s["jobs"]:
+        if not s["jobs"] and not base_started(q, st, r, jid):          # nothing of the base ran: it may go back to its pin
             if s.pop("adopted_full", None):
                 for x in q["runs"]:
                     if x["base"] == r["base"]: st[x["id"]]["slice"] = None; st[x["id"]].pop("adopted_full", None)
@@ -145,7 +155,7 @@ def save(st, sf):
 def unadopt_if_pending(q, st, r, jid, dry):
     """a base moved to full whose very first job never started (card taken by someone else): cancel it and give the base its old pin back"""
     s = st[r["id"]]; mates = [x for x in q["runs"] if x["base"] == r["base"]]
-    if not s.get("adopted_full") or len(s["jobs"]) != 1 or any(st[x["id"]]["jobs"] for x in mates if x["id"] != r["id"]): return False
+    if not s.get("adopted_full") or len(s["jobs"]) != 1 or base_started(q, st, r, jid): return False
     waited = time.time() - s.get("submitted_at", time.time())
     if waited < 90 or (full_free() and waited < FULL_PEND_LIMIT_S): return False
     if dry: return False

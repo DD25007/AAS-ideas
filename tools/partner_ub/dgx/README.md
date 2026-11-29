@@ -1,5 +1,7 @@
 # ub_dgx: Phase UB on the DGX B200 (Slurm)
 
+The files live in the run tree (`tools/partner_ub/dgx/`, branch dgx-b200); `~/dgx_setup/ub_dgx/` holds symlinks to them, plus data/, specs/, queues and logs.
+
 ## Files
 | file | role |
 |---|---|
@@ -9,7 +11,9 @@
 | `env/` | DGX env spec: `hitl_b200.yml` (conda export), `hitl_b200_pip.txt` (pip freeze) |
 | `run_slurm.sh <spec.json> [--dry-run]` | one Slurm job = one run: per-slice --partition/--qos/--gres/CPUs/mem, --time, --requeue, --signal=B:USR1@600; inside the job it sources the envs and execs ub_dgx_job.py |
 | `ub_dgx_job.py` | job body: airawat's `run_job.Run` (command line, env, attempts, resume, eval, backup, run.done) minus card gate/claims; keeps Slurm's CUDA_VISIBLE_DEVICES; UB_BALLAST_GB unset; VRAM/RSS sampler; hang watchdog; `<run dir>/dgx_status.json` |
-| `submitter.py` | fills each partition (one job per partition) from an ordered queue; re-submits failures (resume) up to 3 times |
+| `submitter.py` | fills each partition (one job per partition) from an ordered queue; re-submits failures (resume) up to 3 times; retries pending transfers; `full_extra` moves a not-yet-started base to a free whole B200 |
+| `transfer.py <run dir>` | post step of a finished run: /home -> /bhallukah (ionice rsync, checksum dry-run 0 lines, `transferred` markers), then deletes the live copy |
+| `test_launcher.py <scratch1> <scratch2>` | tests of transfer.py and the submitter state machine (Slurm stubbed) |
 | `make_queue.py` | builds a queue file |
 | `qwatch.py` | queue monitor: free slots per partition, pending jobs, my jobs + UB run progress, submitter status (`watch -n 10 python3 -I qwatch.py`, or `--loop 30` in tmux) |
 | `calib_compare.py` | ICE sq224 calibration report, DGX vs airawat (read only; `--allow-partial` = print only) → `/bhallukah/dd25007/phaseUB_dgx/calib_ice_sq224_report.md` |
@@ -18,7 +22,7 @@
 ## Submitter
 ```
 # start (login node; it only calls squeue/sacct/sbatch)
-tmux new -d -s ub_sub 'cd ~/dgx_setup/ub_dgx && source ~/dgx_setup/ub_dgx/dgx_paths.sh && python3 -I submitter.py --queue queue_ice_sq224.json --slices medium,small --interval 300'
+tmux new -d -s ub_sub 'cd ~/dgx_setup/ub_dgx && source ~/dgx_setup/ub_dgx/dgx_paths.sh && python3 -I submitter.py --queue queue_part1_256.json --slices medium,small,full --interval 300'
 tmux attach -t ub_sub          # detach: Ctrl-b d
 tail -f ~/dgx_setup/ub_dgx/submitter.log
 tmux kill-session -t ub_sub    # stop the submitter; running jobs keep running (scancel <id> to stop a job)
@@ -29,13 +33,16 @@ Then add `"stall_min": N` per run (default 60) and start a submitter for it. A r
 Run only one submitter per partition set: two submitters would both see a free partition.
 
 **State of a run:**
-- `pending` → `running` (job id in `.state.json`) → `done`, when sacct says COMPLETED and run.done says FINISHED.
+- `pending` → `running` (job id in `.state.json`) → `transfer_pending` (trained, copy not yet verified) → `done` (`<run dir>.transferred` exists). Smoke / `no_transfer` runs go straight to `done`.
 - Anything else, including a TIMEOUT (exit 75) or a watchdog STALL (exit 76), is re-submitted with resume, at most 3 times; after that the run is `failed`.
-- A wrapper GAVE_UP is final.
+- A wrapper GAVE_UP is final. If squeue / sacct cannot answer, nothing changes.
 
-## Outputs
-- Runs: `/bhallukah/dd25007/phaseUB_dgx/<part>/<base>/<recipe>/<mode>/s<seed>/`, the same layout as airawat's phaseUB. A run dir holds cmd.txt, wrapper.log, attempt_*.log, slurm_<job>.log, labels/, resume/, logs/, eval/, feats/, vram.csv, dgx_rss.csv, memlog.json and dgx_status.json.
-- Backups: `~/research/phaseUB_dgx_ckpt/`. Job TMPDIR: `/tmp/dd25007/<job id>`, removed at the end.
+## Outputs (owner, 29 Nov 2026)
+- **Live** run dir: `~/research/phaseUB_dgx/<part>/<base>/<recipe>/<mode>/s<seed>/` (UB_ROOT), the same layout as airawat's phaseUB. A run dir holds cmd.txt, wrapper.log, attempt_*.log, slurm_<job>.log, labels/, resume/, logs/, eval/, feats/, vram.csv, dgx_rss.csv, cgmem.csv, memlog.json and dgx_status.json. Nothing is written to /bhallukah during training.
+- Backups (made by the job after eval): `~/research/phaseUB_dgx_ckpt/`.
+- **Final**: after run.done FINISHED + eval + backup the job runs `transfer.py`: copy to `/bhallukah/dd25007/phaseUB_dgx/<same relative path>/`, checksum dry-run, `transferred` marker in the destination, in the backup dir and next to the live dir (`s<seed>.transferred`), then the live dir is deleted. Failure: `s<seed>.TRANSFER_PENDING`, live copy kept, the submitter retries each pass. Log: `~/research/phaseUB_dgx/transfer.log`.
+- A run with `s<seed>.transferred` is never trained again; to re-run one on purpose, remove that marker and the destination dir.
+- Job TMPDIR: `/tmp/dd25007/<job id>`, removed at the end.
 - airawat's `/bhallukah/dd25007/phaseUB/` (and phaseV, envs, phaseE1, dupcheck) are read only from here.
 
 ## Decisions (owner, 28 Nov 2026)
@@ -47,7 +54,7 @@ Run only one submitter per partition set: two submitters would both see a free p
   - Eval/post phase: 120 min.
   - On a stall: stall record in dgx_status.json (last epoch, last log line, threads/wchan/stack per process), SIGTERM to the trainer group, exit 76, then the submitter resubmits.
 - `UB_BALLAST_GB` unset (exclusive slot); `UB_DINO_GUARD=1`.
-- The full slot is not used (best fit: small and medium).
+- The full slot was not part of the 28 Nov plan. Part 1 at 256x128 (29 Nov): each base is pinned to medium or small; a whole B200 is used only if free, for a base none of whose seeds has started (`full_extra`). stall_min is per base: max(45, 4 × smoke epoch minutes).
 
 ## Cluster rules (tested 28 Nov 2026)
 - Partition QOS sets the limits: small-b200/qos_small (≤6 CPU, 48G), medium-b200/qos_medium (≤12 CPU, 96G), full-b200/qos_full (≤24 CPU, 192G); over-limit CPU/mem is rejected. `--qos` is required (a mismatch is accepted, but pass the matching one). The GPU type comes from `--gres` (1g.45gb works on full-b200 too).

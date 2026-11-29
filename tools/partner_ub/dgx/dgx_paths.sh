@@ -1,8 +1,9 @@
 # DGX B200 path layout for Phase UB (source AFTER ~/dgx_setup/activate_env.sh). Read by run_job.py / wr10k_split.py / eval_external.py / 3C build on branch dgx-b200.
 export UB_TREE=/home/dd25007/research/AAS-ideas-ub-run
 export UB_REPO=/home/dd25007/research/AAS-ideas
-export UB_ROOT=/bhallukah/dd25007/phaseUB_dgx                      # NEW UB root; airawat's /bhallukah/dd25007/phaseUB is read-only
-export UB_BACKUP_ROOT=/home/dd25007/research/phaseUB_dgx_ckpt     # backup of finished runs (2nd filesystem)
+export UB_ROOT=/home/dd25007/research/phaseUB_dgx                  # LIVE run root (owner, 29 Nov): no /bhallukah writes during training; airawat's /bhallukah/dd25007/phaseUB is read-only
+export UB_XFER_ROOT=/bhallukah/dd25007/phaseUB_dgx                 # finished runs are moved here by transfer.py (same relative path), after eval + backup
+export UB_BACKUP_ROOT=/home/dd25007/research/phaseUB_dgx_ckpt     # backup of finished runs
 export UB_BACKUP_FS=/home/dd25007
 export UB_PY=/home/dd25007/miniconda3/envs/hitl_b200/bin/python
 export UB_DATA_ROOT=$UB_REPO/dataroot                              # dataroot/wildlife -> /home/dd25007/research/dataset

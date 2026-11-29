@@ -7,15 +7,19 @@ resume/resume_latest.pth, eval_external post step, backup, run.done.  Overridden
   - CUDA_VISIBLE_DEVICES = the value Slurm set (MIG UUID or 0), never the --card number;
   - UB_BALLAST_GB removed from the env (the reference ICE/PPLR runs had no ballast; "0" would still enter run_base.py's ballast branch and disable empty_cache);
   - SIGUSR1 (sbatch --signal=B:USR1@600) and SIGTERM: SIGTERM to the trainer's process group (as run_job does for SIGTERM), reap, exit 75 / 143;
-  - VRAM of the trainer's process tree sampled every 10 s (nvidia-smi lists other tenants on a MIG GPU -> filtered by our tree) into vram.csv, tree RSS into dgx_rss.csv;
+  - VRAM of the trainer's process tree sampled every 10 s (nvidia-smi lists other tenants on a MIG GPU -> filtered by our tree) into vram.csv, tree RSS into dgx_rss.csv,
+    the job cgroup's memory into cgmem.csv (peaks in dgx_status.json);
+  - post step (owner, 29 Nov 2026), after run.done FINISHED (so after eval + backup): transfer.py moves the run dir from UB_ROOT (/home) to UB_XFER_ROOT (/bhallukah), verified;
+    a failure leaves TRANSFER_PENDING for the submitter; a run that carries <run dir>.transferred is never trained again;
   - <run dir>/dgx_status.json: state, job id, node, partition, slice, MIG UUID, start / end;
   - hang watchdog: no new trainer-log bytes / labels file / resume_latest.pth for stall_min minutes (eval/post: 120) -> stall record in dgx_status.json,
     SIGTERM to the trainer group, exit 76 (the submitter re-submits; the run resumes from resume_latest.pth).
-spec keys: part base recipe mode seed slice time [out] [smoke "E:I"] [no_post] [peak] [variant] [teacher_only] [stall_min, default 60] [test_cmd: launcher tests only]"""
-import os, sys, json, time, signal, shutil, argparse, subprocess, threading, socket
+spec keys: part base recipe mode seed slice time [out] [smoke "E:I"] [no_post] [peak] [variant] [teacher_only] [stall_min, default 60] [test_cmd: launcher tests only]
+smoke gates only: [stop_after_epoch N: stop the unchanged production command once epoch N is complete and the epoch N+1 labels exist] [one_attempt: no retry] [sample_s] [no_backup] [no_transfer]"""
+import os, sys, json, glob, time, signal, shutil, argparse, subprocess, threading, socket
 
-TREE = os.environ["UB_TREE"]; sys.path.insert(0, f"{TREE}/tools/partner_ub")
-import run_job as R, jobs as J
+TREE = os.environ["UB_TREE"]; sys.path.insert(0, f"{TREE}/tools/partner_ub"); sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import run_job as R, jobs as J, transfer as X
 
 SLURM_CVD = os.environ.get("CUDA_VISIBLE_DEVICES", "")
 
@@ -37,9 +41,37 @@ def procs():
     return T
 
 
+def cgroup_job_dir():
+    """the cgroup v2 directory of this Slurm job (the level that carries the job's memory limit), or None"""
+    try:
+        path = [l for l in open("/proc/self/cgroup").read().splitlines() if l.startswith("0::")][0][3:]
+        parts = path.strip("/").split("/")
+        for i, part in enumerate(parts):
+            if part.startswith("job_"): return "/sys/fs/cgroup/" + "/".join(parts[:i + 1])
+    except Exception: pass
+    return None
+
+
+def cg_read(d, name):
+    try: return open(f"{d}/{name}").read().strip()
+    except Exception: return None
+
+
+def cg_sample(d):
+    """MiB: (current, anon, shmem, file) of the job cgroup, or None"""
+    cur, stat = cg_read(d, "memory.current"), cg_read(d, "memory.stat")
+    if cur is None or stat is None: return None
+    kv = dict(l.split()[:2] for l in stat.splitlines()); return tuple(int(v) // 2**20 for v in (cur, kv.get("anon", 0), kv.get("shmem", 0), kv.get("file", 0)))
+
+
+class SmokeStop(Exception): pass          # smoke: the stop point was reached
+class SmokeFail(Exception): pass          # smoke: the trainer ended on its own / failed (never retried)
+
+
 class SlurmRun(R.Run):
     def __init__(self, a, spec):
-        super().__init__(a); self.spec = spec; self.status_f = f"{self.out}/dgx_status.json"; self.child = None
+        super().__init__(a); self.spec = spec; self.status_f = f"{self.out}/dgx_status.json"; self.child = None; self.early = False
+        self.cg = cgroup_job_dir(); self.cg_anon_peak = 0
         self.st = dict(state="RUNNING", job=os.environ.get("SLURM_JOB_ID"), restart=os.environ.get("SLURM_RESTART_COUNT", "0"), node=socket.gethostname(),
                        partition=os.environ.get("SLURM_JOB_PARTITION"), slice=spec["slice"], cuda_visible_devices=SLURM_CVD,
                        mig_uuid=SLURM_CVD if SLURM_CVD.startswith("MIG-") else None, cpus=len(os.sched_getaffinity(0)),
@@ -57,6 +89,37 @@ class SlurmRun(R.Run):
         return e
 
     def wait_gate(self, what): return -1                # exclusive Slurm slot: no gate, no card move
+
+    def backup(self):
+        if self.spec.get("no_backup"): self.w("backup skipped (spec no_backup: smoke)"); return
+        return super().backup()
+
+    def mem_summary(self):
+        peak = cg_read(self.cg, "memory.peak") if self.cg else None; lim = cg_read(self.cg, "memory.max") if self.cg else None
+        v = [int(l.split(",")[1]) for l in open(f"{self.out}/vram.csv")] if os.path.exists(f"{self.out}/vram.csv") else []
+        return dict(vram_peak_mib=max(v) if v else None, cgroup=dict(dir=self.cg, peak_mib=int(peak) // 2**20 if peak and peak.isdigit() else None,
+                    max_mib=int(lim) // 2**20 if lim and lim.isdigit() else None, anon_shmem_peak_mib_sampled=self.cg_anon_peak or None))
+
+    # ---------------------------------------------------------------- smoke gates: stop the production command at the stop point
+    def stop_reached(self, n):
+        if not glob.glob(f"{self.out}/**/labels/epoch{n + 1}_labels_post.npy", recursive=True): return False
+        return any(f"(end of epoch {n})" in open(f, errors="replace").read() for f in glob.glob(f"{self.out}/attempt_*.log"))
+
+    def stopper(self, p, n, stop):
+        def loop():
+            while not stop.wait(10):
+                try:
+                    if not self.stop_reached(n): continue
+                except Exception: continue
+                self.early = True; self.w(f"smoke stop point reached (epoch {n} complete, epoch {n + 1} labels written): SIGTERM to the trainer group {p.pid}")
+                try: os.killpg(p.pid, signal.SIGTERM)
+                except ProcessLookupError: return
+                try: p.wait(timeout=60)
+                except subprocess.TimeoutExpired: pass
+                try: os.killpg(p.pid, signal.SIGKILL)
+                except ProcessLookupError: pass
+                return
+        th = threading.Thread(target=loop, daemon=True); th.start(); return th
 
     def cmd(self, stage):
         if self.spec.get("test_cmd"): return list(self.spec["test_cmd"]), self.out          # launcher test only (watchdog test): a dummy trainer
@@ -132,9 +195,11 @@ class SlurmRun(R.Run):
                     rss = sum(T[p][1] for p in tree if p in T) // 1024; main = T.get(pid, (0, 0))[1] // 1024
                     ts = int(time.time())
                     open(f"{self.out}/vram.csv", "a").write(f"{ts},{s}\n"); open(f"{self.out}/dgx_rss.csv", "a").write(f"{ts},{main},{rss}\n")
+                    m = cg_sample(self.cg) if self.cg else None
+                    if m: self.cg_anon_peak = max(self.cg_anon_peak, m[1] + m[2]); open(f"{self.out}/cgmem.csv", "a").write(f"{ts},{m[0]},{m[1]},{m[2]},{m[3]}\n")
                 except Exception as e:
                     open(f"{self.out}/dgx_rss.csv", "a").write(f"# sampler error {e!r}\n")
-                stop.wait(10)
+                stop.wait(float(self.spec.get("sample_s", 10)))
         th = threading.Thread(target=loop, daemon=True); th.start(); return th
 
     def shmwatch(self, stop):
@@ -177,6 +242,8 @@ class SlurmRun(R.Run):
         if os.environ.get("UB_DGX_NO_SAMPLER") != "1": self.sampler(p.pid, stop)
         if os.environ.get("UB_DGX_SHMWATCH") == "1": threading.Thread(target=self.shmwatch, args=(stop,), daemon=True).start()
         self.watchdog(p, logpath, label, stop)
+        early_n = self.spec.get("stop_after_epoch")
+        if early_n is not None: self.stopper(p, int(early_n), stop)
 
         def term(sig, fr):
             name = "USR1 (time limit in 600 s)" if sig == signal.SIGUSR1 else signal.Signals(sig).name
@@ -194,7 +261,12 @@ class SlurmRun(R.Run):
         rc = p.wait(); stop.set(); time.sleep(2)
         try: os.killpg(p.pid, signal.SIGKILL)             # reap this attempt's leftover workers (as run_job)
         except ProcessLookupError: pass
-        self.w(f"{label} exit {rc}"); return rc
+        self.w(f"{label} exit {rc}")
+        if early_n is not None:
+            if self.early: raise SmokeStop(f"stopped after epoch {early_n}")
+            raise SmokeFail(f"{label} ended with exit {rc} before the stop point")
+        if self.spec.get("one_attempt") and rc != 0: raise SmokeFail(f"{label} exit {rc}")
+        return rc
 
 
 def args_from(spec):
@@ -205,18 +277,34 @@ def args_from(spec):
     return a
 
 
+def gpu_total_mib():
+    r = subprocess.run([R.PY, "-c", "import torch; print(torch.cuda.mem_get_info()[1] // 2**20)"], capture_output=True, text=True, timeout=300)
+    return int(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip().isdigit() else None
+
+
 if __name__ == "__main__":
     spec = json.load(open(sys.argv[1])); a = args_from(spec)
+    out = spec.get("out") or J.run_dir(a.part, a.base, a.recipe, a.mode, a.seed)
+    if X.is_transferred(out):
+        print(f"{now()} {out} is already transferred ({X.marker(out)}): nothing to train", flush=True); X.transfer(out); sys.exit(0)
     os.makedirs(os.environ["UB_TMPDIR"], exist_ok=True)
-    r = SlurmRun(a, spec); rc = 1
+    r = SlurmRun(a, spec); rc = 1; smoke = spec.get("stop_after_epoch") is not None or bool(spec.get("smoke"))
     try:
+        if smoke: r.put(gpu_total_mib=gpu_total_mib())
         rc = r.go()
-        done = open(f"{r.out}/run.done").read().strip() if os.path.exists(f"{r.out}/run.done") else None
-        r.put(state=("FINISHED" if rc == 0 else "FAILED"), rc=rc, run_done=done, end=now())
+        r.put(state=("FINISHED" if rc == 0 else "FAILED"), rc=rc, run_done=X.run_done(r.out), end=now(), **r.mem_summary())
+    except SmokeStop as e:
+        rc = 0; open(f"{r.out}/run.done", "w").write("FINISHED"); r.put(state="FINISHED", rc=0, run_done="FINISHED", smoke_result=str(e), end=now(), **r.mem_summary())
+    except SmokeFail as e:
+        rc = 1; open(f"{r.out}/run.done", "w").write("SMOKE_FAILED"); r.w(f"smoke failed: {e}"); r.put(state="FAILED", rc=1, run_done="SMOKE_FAILED", smoke_result=str(e), end=now(), **r.mem_summary())
     except SystemExit as e:
-        rc = e.code if isinstance(e.code, int) else 1; r.put(state="FAILED", rc=rc, end=now())
+        rc = e.code if isinstance(e.code, int) else 1; r.put(state="FAILED", rc=rc, end=now(), **r.mem_summary())
     except Exception as e:
         r.put(state="ERROR", error=repr(e)[:500], end=now()); raise
     finally:
         shutil.rmtree(os.environ["UB_TMPDIR"], ignore_errors=True)
+    if rc == 0 and not smoke and not spec.get("no_transfer") and X.rel_of(r.out) and X.run_done(r.out) == "FINISHED":
+        signal.signal(signal.SIGUSR1, signal.SIG_IGN); signal.signal(signal.SIGTERM, signal.SIG_DFL)          # a time-limit warning must not interrupt the copy
+        r.w(f"post step: transfer to {X.roots()[1]}/{X.rel_of(r.out)} (log: {X.roots()[0]}/transfer.log)"); sys.stdout.flush()
+        X.transfer(r.out)          # failure = TRANSFER_PENDING, live copy kept, the submitter retries; the training result stands, exit 0
     sys.exit(rc)

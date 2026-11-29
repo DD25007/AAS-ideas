@@ -30,7 +30,7 @@ MAINTAINER NOTES (read before editing)
    bashrc alias: dgxtop='python3 -I ~/dgx_setup/ub_dgx/qwatch.py --top 3'"""
 import os, sys, glob, json, time, subprocess, re, shutil, select
 
-ME = os.environ.get("USER", "dd25007"); UB = "/bhallukah/dd25007/phaseUB_dgx"
+ME = os.environ.get("USER", "dd25007"); UB = os.environ.get("UB_ROOT", "/home/dd25007/research/phaseUB_dgx")          # live run root (29 Nov: on /home)
 GPU_JSON = "/var/run/dgx/gpu-status.json"
 SUBLOG_TMUX = "ub_sub"
 # pool: (label, gres regex, partition fallback, total slots, VRAM GiB per slot, cpus, RAM)  -- same order/rules as dgx-status
@@ -135,7 +135,7 @@ def ub_runs(jobids):
 
 def total_epochs(d, base):
     m = re.search(r"--epochs[ =](\d+)", tail(f"{d}/cmd.txt", 20000))
-    return int(m.group(1)) if m else (40 if base == "ice" else None)
+    return int(m.group(1)) if m else {"clustercontrast": 50, "ice": 40, "pplr": 50, "purification": 50, "rtmem": 50, "threec": 60}.get(base)          # jobs.py epochs
 
 
 def ub_progress(s, width):
